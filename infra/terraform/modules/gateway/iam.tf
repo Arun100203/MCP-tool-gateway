@@ -46,12 +46,12 @@ locals {
     ecs = [
       { sid = "RunJobTask", actions = ["ecs:RunTask"], resources = [local.task_def_arn_pattern], conditions = [] },
       # RunTask with tags (mgw:job_id) also needs TagResource, allowed only as part of RunTask.
-      { sid        = "TagJobTasksOnLaunch", actions = ["ecs:TagResource"], resources = ["*"],
+      { sid = "TagJobTasksOnLaunch", actions = ["ecs:TagResource"], resources = ["*"],
       conditions = [{ test = "StringEquals", variable = "ecs:CreateAction", values = ["RunTask"] }] },
-      { sid        = "ManageJobTasks", actions = ["ecs:StopTask", "ecs:DescribeTasks"], resources = ["*"],
+      { sid = "ManageJobTasks", actions = ["ecs:StopTask", "ecs:DescribeTasks"], resources = ["*"],
       conditions = [{ test = "ArnEquals", variable = "ecs:cluster", values = [aws_ecs_cluster.jobs.arn] }] },
-      { sid        = "PassJobRoles", actions = ["iam:PassRole"],
-        resources  = [aws_iam_role.ecs_execution.arn, aws_iam_role.job_task.arn],
+      { sid       = "PassJobRoles", actions = ["iam:PassRole"],
+        resources = [aws_iam_role.ecs_execution.arn, aws_iam_role.job_task.arn],
       conditions = [{ test = "StringEquals", variable = "iam:PassedToService", values = ["ecs-tasks.amazonaws.com"] }] },
     ]
   }

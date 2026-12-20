@@ -1,19 +1,44 @@
 name: ci
 
+# When this runs:
+#   pull request (not a draft)           -> lint, tests, retrieval gate, Terraform validate
+#   push to any branch except main/master -> the same
+#   push to main/master                  -> not here: deploy.yml calls this workflow first, so a commit is tested once
+#   manual run (Actions -> ci -> Run)     -> the same checks on any branch
+# When it does not run:
+#   only Markdown, docs/, LICENSE or .gitignore changed (paths-ignore)
+#   the commit message contains [skip ci] (GitHub built-in)
+#   the pull request is a draft (runs when it is marked ready for review)
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".gitignore"
+      - ".github/workflows/eval.yml"
   push:
-    branches: [main]
+    branches-ignore: [main, master]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".gitignore"
+      - ".github/workflows/eval.yml"
+  workflow_call: {}
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow_ref }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -40,6 +65,7 @@ jobs:
           path: eval/reports/
 
   terraform:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

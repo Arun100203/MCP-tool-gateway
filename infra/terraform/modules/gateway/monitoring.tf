@@ -43,8 +43,8 @@ resource "aws_budgets_budget" "monthly" {
 
   dynamic "notification" {
     for_each = [
-      { type = "ACTUAL", pct = 50 },    # $2.50 with the default budget
-      { type = "ACTUAL", pct = 80 },    # $4.00
+      { type = "ACTUAL", pct = 50 },     # $2.50 with the default budget
+      { type = "ACTUAL", pct = 80 },     # $4.00
       { type = "FORECASTED", pct = 100 } # projected to pass $5 this month
     ]
     content {
@@ -61,31 +61,31 @@ resource "aws_budgets_budget" "monthly" {
 locals {
   alarms = {
     api-errors = {
-      namespace = "AWS/Lambda", metric = "Errors", stat = "Sum", period = 300, threshold = 5
-      dimensions = { FunctionName = aws_lambda_function.fn["api"].function_name }
+      namespace   = "AWS/Lambda", metric = "Errors", stat = "Sum", period = 300, threshold = 5
+      dimensions  = { FunctionName = aws_lambda_function.fn["api"].function_name }
       description = "Gateway Lambda errors (unhandled exceptions or timeouts)"
     }
     api-invocations-daily = {
-      namespace = "AWS/Lambda", metric = "Invocations", stat = "Sum", period = 86400,
-      threshold = var.daily_invocation_alarm
-      dimensions = { FunctionName = aws_lambda_function.fn["api"].function_name }
+      namespace   = "AWS/Lambda", metric = "Invocations", stat = "Sum", period = 86400,
+      threshold   = var.daily_invocation_alarm
+      dimensions  = { FunctionName = aws_lambda_function.fn["api"].function_name }
       description = "Unusual traffic: possible runaway agent. Set api_reserved_concurrency = 0 to stop it."
     }
     api-5xx = {
-      namespace = "AWS/ApiGateway", metric = "5xx", stat = "Sum", period = 300, threshold = 10
-      dimensions = { ApiId = aws_apigatewayv2_api.http.id, Stage = "$default" }
+      namespace   = "AWS/ApiGateway", metric = "5xx", stat = "Sum", period = 300, threshold = 10
+      dimensions  = { ApiId = aws_apigatewayv2_api.http.id, Stage = "$default" }
       description = "HTTP API 5xx responses"
     }
     jobs-dlq = {
-      namespace = "AWS/SQS", metric = "ApproximateNumberOfMessagesVisible", stat = "Maximum", period = 300,
-      threshold = 0
-      dimensions = { QueueName = aws_sqs_queue.jobs_dlq.name }
+      namespace   = "AWS/SQS", metric = "ApproximateNumberOfMessagesVisible", stat = "Maximum", period = 300,
+      threshold   = 0
+      dimensions  = { QueueName = aws_sqs_queue.jobs_dlq.name }
       description = "Job messages that failed dispatch 3 times"
     }
     webhook-dlq = {
-      namespace = "AWS/SQS", metric = "ApproximateNumberOfMessagesVisible", stat = "Maximum", period = 300,
-      threshold = 0
-      dimensions = { QueueName = aws_sqs_queue.notifier_dlq.name }
+      namespace   = "AWS/SQS", metric = "ApproximateNumberOfMessagesVisible", stat = "Maximum", period = 300,
+      threshold   = 0
+      dimensions  = { QueueName = aws_sqs_queue.notifier_dlq.name }
       description = "Webhooks that could not be delivered after retries"
     }
   }

@@ -97,6 +97,30 @@ Repository **Settings → Secrets and variables → Actions → Variables**:
 **Settings → Environments**: create `dev` and `prod`. Add required reviewers to `prod`.
 Optional secret `ANTHROPIC_API_KEY` enables the manual real-Claude benchmark workflow (`llm-benchmark`).
 
+> **Keep CI and your laptop in step.** CI does not read `terraform.tfvars`; it passes `ALERT_EMAILS` and
+> `AWS_REGION` from these variables. Set `ALERT_EMAILS` to exactly the list in your `terraform.tfvars`: if it is
+> missing, CI applies `alert_emails = []` and deletes the email subscriptions.
+
+### When the pipelines run
+
+| Event | `ci` | `deploy` | `llm-benchmark` |
+|---|---|---|---|
+| Pull request (ready for review) | ✅ lint, tests, eval gate, Terraform validate | — | — |
+| Draft pull request | ⏸ runs when marked ready | — | — |
+| Push to a feature branch | ✅ | — | — |
+| Push to `main`/`master`, code or infra changed | via `deploy` | ✅ tests, then deploy `dev` | — |
+| Push to `main`/`master`, only `tests/`, `eval/` or CI files changed | via `deploy` | tests only, deploy skipped | — |
+| Only `*.md`, `docs/`, `LICENSE`, `.gitignore` changed | ❌ | ❌ | — |
+| `[skip ci]` in the commit message | ❌ | ❌ | — |
+| `[skip deploy]` in the commit message | — | tests only, deploy skipped | — |
+| Tests or the retrieval gate fail | ❌ failed | deploy skipped | — |
+| `AWS_DEPLOY_ROLE_ARN` not set (forks, before setup) | — | tests only, deploy skipped | — |
+| Manual run (Actions → Run workflow) | ✅ any branch | ✅ `dev` or `prod` (prod waits for approval) | ✅ only way to run it (costs money) |
+
+"Deployable files" are `src/`, `config/`, `examples/`, `infra/terraform/envs/`, `infra/terraform/modules/`,
+`Dockerfile`, `.dockerignore`, `pyproject.toml` and `deploy.yml`. The decision and its reason appear as a notice
+on the workflow run ("Deploy decision").
+
 ## 6. Configure upstream MCP servers
 
 Edit `config/gateway.aws.yaml` (it is baked into the image). The demo config runs the three sample servers
@@ -127,7 +151,7 @@ stdio-only servers cannot run inside Lambda: run them behind an HTTP wrapper (e.
 
 ## 7. First deployment
 
-**Option A — CI (recommended):** push to `main`. The `deploy` workflow builds the arm64 image, pushes it to ECR,
+**Option A — CI (recommended):** push to `main` (or `master`). The `deploy` workflow runs the tests, then builds the arm64 image, pushes it to ECR,
 runs `terraform apply` for `dev`, invokes the sync Lambda and checks `/health`.
 
 **Option B — from your machine:**

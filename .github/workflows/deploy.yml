@@ -1,9 +1,24 @@
 name: deploy
 
-# main -> dev automatically; prod by manual dispatch (protect the "prod" GitHub environment with reviewers).
+# When this runs:
+#   push to main/master                -> tests (ci.yml), then deploy to dev if deployable files changed
+#   manual run (Actions -> deploy -> Run) -> tests, then deploy to the chosen environment (prod waits for approval)
+# When it does not deploy:
+#   only Markdown, docs/, LICENSE or .gitignore changed -> the workflow does not start (paths-ignore)
+#   [skip ci] in the commit message                     -> the workflow does not start (GitHub built-in)
+#   tests or the retrieval gate fail                    -> deploy job is skipped
+#   only tests/, eval/, scripts or CI files changed     -> tests run, deploy is skipped (nothing in the image changed)
+#   [skip deploy] in the commit message                 -> tests run, deploy is skipped
+#   repository variable AWS_DEPLOY_ROLE_ARN is not set  -> tests run, deploy is skipped (forks, before AWS setup)
 on:
   push:
-    branches: [main]
+    branches: [main, master]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".gitignore"
+      - ".github/workflows/eval.yml"
   workflow_dispatch:
     inputs:
       environment:
@@ -20,7 +35,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: decide
+        env: # passed as variables, never pasted into the script: commit messages are untrusted text
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          deploy=true
+          if [ -z "$ROLE" ]; then
+            deploy=false; reason="repository variable AWS_DEPLOY_ROLE_ARN is not set"
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            reason="manual run"
+          elif printf '%s' "$MESSAGE" | grep -qiF '[skip deploy]'; then
+            deploy=false; reason="[skip deploy] in the commit message"
+          elif [ -z "$BEFORE" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            reason="no previous commit to compare (new branch or rewritten history)"
+          else
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            pattern='^(src/|config/|examples/|infra/terraform/(envs|modules)/|Dockerfile$|\.dockerignore$|pyproject\.toml$|\.github/workflows/deploy\.yml$)'
+            if printf '%s\n' "$changed" | grep -qE "$pattern"; then
+              reason="deployable files changed"
+            else
+              deploy=false; reason="only tests, eval or tooling changed"
+            fi
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Deploy decision::deploy=$deploy ($reason)"
+
   deploy:
+    needs: [test, changes]
+    if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: ${{ inputs.environment || 'dev' }}

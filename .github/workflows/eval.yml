@@ -1,6 +1,7 @@
 name: llm-benchmark
 
-# Real Claude runs: direct exposure vs dynamic discovery. Costs money, so manual only.
+# Real Claude runs: direct exposure vs dynamic discovery. Costs money, so it never runs on push or pull request:
+# only by hand (Actions -> llm-benchmark -> Run workflow), and only one run at a time.
 on:
   workflow_dispatch:
     inputs:
@@ -17,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: llm-benchmark
+  cancel-in-progress: false
+
 jobs:
   bench:
     runs-on: ubuntu-latest
@@ -26,6 +31,12 @@ jobs:
       MGW_API_KEY_PEPPER: ci-only-pepper-0123456789abcdef
       MGW_LOG_LEVEL: WARNING
     steps:
+      - name: Require the ANTHROPIC_API_KEY secret
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add the ANTHROPIC_API_KEY repository secret before running the benchmark."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
