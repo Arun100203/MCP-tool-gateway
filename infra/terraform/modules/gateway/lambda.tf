@@ -31,8 +31,8 @@ locals {
     }
     authorizer = {
       handler = "mcp_gateway.entrypoints.aws.authorizer_handler"
-      memory  = 256
-      timeout = 5
+      memory  = 512 # Lambda CPU scales with memory; 256 MB was too slow for a cold start
+      timeout = 10
       env     = {}
       perms   = ["ddb", "ssm"]
     }

@@ -144,7 +144,7 @@ error. Look for these lines:
 
 ```text
 All checks passed!
-68 passed in 4.38s
+69 passed in 4.40s
   top1       0.780
   recall@3   0.940
 ```

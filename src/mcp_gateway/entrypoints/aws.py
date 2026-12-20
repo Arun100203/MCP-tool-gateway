@@ -12,16 +12,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from typing import Any
 
 from mcp_gateway.container import get_container, webhook_secret
 from mcp_gateway.errors import GatewayError
 from mcp_gateway.jobs.webhook import deliver
-from mcp_gateway.logging import get_logger, log_event
+from mcp_gateway.logging import configure_logging, get_logger, log_event
 from mcp_gateway.models import JobEvent
 
 log = get_logger(__name__)
 _mangum = None
+_authn = None
 
 
 def _run(coro: Any) -> Any:
@@ -66,7 +68,7 @@ def _start_lifespan_once(app: Any) -> None:
         raise RuntimeError(f"ASGI lifespan startup failed: {failed[0]}")
 
 
-def http_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+def _get_mangum() -> Any:
     global _mangum
     if _mangum is None:
         from mangum import Mangum
@@ -76,15 +78,54 @@ def http_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         app = build_app()
         _start_lifespan_once(app)
         _mangum = Mangum(app, lifespan="off", api_gateway_base_path="/")
-    return _mangum(event, context)
+    return _mangum
+
+
+def _request_summary(event: dict[str, Any]) -> dict[str, Any]:
+    """Method, path and JSON-RPC method of an API Gateway v2 event, for one log line per request (no credentials)."""
+    http = (event.get("requestContext") or {}).get("http") or {}
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    rpc = None
+    body = event.get("body") or ""
+    try:
+        if event.get("isBase64Encoded"):
+            import base64
+
+            body = base64.b64decode(body).decode()
+        msg = json.loads(body) if body else None
+        rpc = ",".join(str(m.get("method")) for m in (msg if isinstance(msg, list) else [msg]) if isinstance(m, dict))
+    except Exception:  # noqa: BLE001 - logging only
+        rpc = "?"
+    return {"method": http.get("method"), "path": http.get("path"), "rpc": rpc or None,
+            "accept": headers.get("accept"), "protocol": headers.get("mcp-protocol-version")}
+
+
+def http_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    log_event(log, "request", **_request_summary(event))
+    return _get_mangum()(event, context)  # type: ignore[no-any-return]
+
+
+def _get_authenticator() -> Any:
+    """Only what the authorizer needs (settings, the DynamoDB key store, SSM). Building the whole Container here
+    (embedder, index, upstreams, job clients) took longer than the authorizer timeout on a small Lambda."""
+    global _authn
+    if _authn is None:
+        from mcp_gateway.auth import Authenticator
+        from mcp_gateway.config import get_settings
+        from mcp_gateway.secrets import SecretResolver
+        from mcp_gateway.storage.aws import DynamoStore
+
+        s = get_settings()
+        configure_logging(s.log_level)
+        _authn = Authenticator(s, DynamoStore(s.table_name, s.aws_region), SecretResolver(s.aws_region))
+    return _authn
 
 
 def authorizer_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """HTTP API Lambda authorizer, simple response format. API Gateway caches the answer per identity source."""
-    c = get_container()
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     try:
-        p = c.auth.authenticate(headers)
+        p = _get_authenticator().authenticate(headers)
     except GatewayError as e:
         log_event(log, "authorizer denied", reason=e.message)
         return {"isAuthorized": False}
@@ -133,3 +174,19 @@ def sync_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     only = (event or {}).get("servers")
     report = _run(sync_registry(c.config, c.store, c.upstreams, c.index, c.counter, only))
     return report.model_dump()
+
+
+def _prewarm() -> None:
+    """Build per-function state during the Lambda init phase, which runs at full CPU and does not count against
+    the handler timeout. Lambda sets _HANDLER to the image CMD. A failure here is retried lazily by the handler."""
+    handler = os.environ.get("_HANDLER", "").rsplit(".", 1)[-1]
+    try:
+        if handler == "authorizer_handler":
+            _get_authenticator()
+        elif handler == "http_handler":
+            _get_mangum()
+    except Exception as e:  # noqa: BLE001
+        log_event(log, "prewarm failed", handler=handler, error=repr(e)[:500])
+
+
+_prewarm()

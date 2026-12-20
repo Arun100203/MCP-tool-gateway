@@ -55,8 +55,11 @@ TOOL_SCHEMA: dict[str, Any] = {
 
 
 def build_mcp(container_factory: Any = get_container) -> MCPServer:
+    # subscriptions=False: no `subscriptions/listen` stream. The gateway exposes one fixed tool and never emits
+    # list-changed events, and in Lambda a listen request would be held open until the function times out.
     srv = MCPServer("mcp-gateway", version=__version__,
-                    instructions="Use tool_gateway to search, describe and execute any available tool.")
+                    instructions="Use tool_gateway to search, describe and execute any available tool.",
+                    subscriptions=False)
 
     @srv.tool(name=TOOL_NAME, description=TOOL_DESCRIPTION,
               annotations=types.ToolAnnotations(title="Tool gateway", open_world_hint=True))
