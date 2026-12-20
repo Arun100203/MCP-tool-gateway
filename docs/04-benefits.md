@@ -110,7 +110,7 @@ call at typical catalog sizes, so the gateway pays for itself on the first reque
 
 * **Same code locally and in AWS**: `make dev` runs the identical app with in-memory storage and in-process
   sample servers; DynamoDB Local via `make compose`.
-* **Fast, free, deterministic tests**: 69 tests (unit, moto-backed AWS adapters, real MCP client over HTTP,
+* **Fast, free, deterministic tests**: 71 tests (unit, moto-backed AWS adapters, real MCP client over HTTP,
   Lambda handler) in about 5 seconds; no cloud account needed.
 * **Built-in evidence**: `mcp-gateway eval` and `mcp-gateway bench` produce JSON + HTML reports for reviews and
   cost discussions; the LLM benchmark measures billed usage with real Claude runs on demand.

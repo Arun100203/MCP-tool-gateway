@@ -182,7 +182,7 @@ measure billed usage and task success with real Claude runs before quoting numbe
 
 | Check | Status |
 |---|---|
-| Unit, integration (moto), over-the-wire MCP and Lambda handler tests | 69 tests passing; end-to-end run against the live local server (search, describe, execute, trimming, long job, signed webhook, savings, 401 without key) (`make test`) |
+| Unit, integration (moto), over-the-wire MCP and Lambda handler tests | 71 tests passing; end-to-end run against the live local server (search, describe, execute, trimming, long job, signed webhook, savings, 401 without key) (`make test`) |
 | Lint (`ruff`) | clean |
 | Retrieval gate | passing (recall@3 0.94 ≥ 0.90) |
 | Container image | builds; Lambda handler answers `/health`, `tools/list` and `tools/call` under the Lambda runtime emulator; Fargate entry point imports |

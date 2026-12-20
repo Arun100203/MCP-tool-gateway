@@ -199,3 +199,43 @@ def test_aws_backend_refuses_http_webhooks():
     cfg = GatewayConfig(security=SecurityConfig(allow_http_webhooks=True))
     with pytest.raises(ValueError, match="allow_http_webhooks"):
         build_container(Settings(backend="aws"), cfg)
+
+
+def test_resolver_tries_ipv4_first(monkeypatch):
+    """GitHub runners resolve localhost to ::1 first; Lambda has no IPv6 egress. IPv4 must be dialled first."""
+    import socket
+
+    from mcp_gateway.jobs import webhook
+
+    def fake(host, port, proto=0):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+
+    monkeypatch.setattr(webhook.socket, "getaddrinfo", fake)
+    assert webhook._resolve_checked("localhost", 80, allow_private=True) == ["127.0.0.1", "::1"]
+
+
+def test_webhook_falls_back_to_next_address(monkeypatch):
+    """If the first checked address refuses the connection, the next checked one is used (never an unchecked one)."""
+    import http.server
+    import threading
+
+    from mcp_gateway.jobs import webhook
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.handle_request, daemon=True).start()
+    port = srv.server_address[1]
+    monkeypatch.setattr(webhook, "_resolve_checked", lambda *a, **k: ["::1", "127.0.0.1"])
+    status = webhook.deliver(f"http://localhost:{port}/hook", {"event": "e", "job_id": "j"}, "s", allow_http=True)
+    srv.server_close()
+    assert status == 204

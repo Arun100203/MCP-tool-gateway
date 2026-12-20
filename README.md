@@ -36,7 +36,7 @@ hundreds of tool definitions they never use.
 ```bash
 make install            # Python 3.12 venv with dev extras
 cp .env.example .env
-make check              # lint + 69 tests + retrieval accuracy gate
+make check              # lint + 71 tests + retrieval accuracy gate
 make dev                # http://127.0.0.1:8080/mcp with 3 sample upstream servers (47 tools)
 .venv/bin/python examples/try_gateway.py   # smoke test: search, describe, execute, long job
 make bench              # free direct-vs-dynamic comparison → eval/reports/benchmark.html
@@ -65,7 +65,7 @@ src/mcp_gateway/   application (server, gateway, registry, search, upstream, exe
 examples/          sample upstream MCP servers (devtools, workspace, data)
 config/            gateway.yaml (local), gateway.aws.yaml (deployed)
 eval/              datasets, retrieval eval, benchmark
-tests/             69 tests: unit, moto-backed AWS, MCP over HTTP, Lambda handler
+tests/             71 tests: unit, moto-backed AWS, MCP over HTTP, Lambda handler
 infra/terraform/   bootstrap, gateway module, dev/prod environments
 .github/workflows/ ci, deploy, llm-benchmark
 docs/              architecture, deployment, features and limitations, benefits

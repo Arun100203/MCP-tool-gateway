@@ -35,18 +35,21 @@ def _ip_is_public(ip: str) -> bool:
                 or addr.is_unspecified)
 
 
-def _resolve_checked(host: str, port: int, allow_private: bool) -> str:
-    """Resolve host and return one IP to connect to. Every address must be public unless allow_private."""
+def _resolve_checked(host: str, port: int, allow_private: bool) -> list[str]:
+    """Resolve host and return the IPs to try, IPv4 first. Every address must be public unless allow_private.
+
+    IPv4 goes first because Lambda has no IPv6 egress outside a dual-stack VPC, and a host that publishes
+    an AAAA record (or `localhost` -> ::1) may not be listening on it."""
     try:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as e:
         raise InvalidArgumentsError("callback_url host does not resolve") from e
-    ips = [str(i[4][0]) for i in infos]
+    ips = list(dict.fromkeys(str(i[4][0]) for i in infos))
     if not ips:
         raise InvalidArgumentsError("callback_url host does not resolve")
     if not allow_private and not all(_ip_is_public(ip) for ip in ips):
         raise InvalidArgumentsError("callback_url resolves to a non-public address")
-    return ips[0]
+    return sorted(ips, key=lambda ip: ":" in ip)  # stable: keeps resolver order within each family
 
 
 def _check_url(url: str, allowed_domains: list[str], allow_http: bool) -> tuple[str, str, int]:
@@ -106,10 +109,8 @@ def deliver(url: str, payload: dict[str, Any], secret: str, timeout_s: float = 1
     against the real hostname (SNI), so a DNS change after submit cannot redirect the webhook to an internal
     address (DNS rebinding)."""
     scheme, host, port = _check_url(url, allowed_domains or [], allow_http)
-    ip = _resolve_checked(host, port, allow_private=allow_http)
+    ips = _resolve_checked(host, port, allow_private=allow_http)
     p = urlparse(url)
-    ip_host = f"[{ip}]" if ":" in ip else ip
-    pinned = urlunparse(p._replace(netloc=f"{ip_host}:{port}"))
     default_port = 443 if scheme == "https" else 80
     host_header = host if port == default_port else f"{host}:{port}"
 
@@ -118,8 +119,17 @@ def deliver(url: str, payload: dict[str, Any], secret: str, timeout_s: float = 1
                "x-mgw-signature": sign(secret, body), "x-mgw-event": str(payload.get("event", "")),
                "x-mgw-delivery-id": delivery_id(payload)}
     extensions = {"sni_hostname": host} if scheme == "https" else {}
+    # Only the checked addresses are ever dialled; move to the next one only if the connection itself fails.
     with httpx.Client(timeout=timeout_s, follow_redirects=False) as client:
-        resp = client.post(pinned, content=body, headers=headers, extensions=extensions)
+        for n, ip in enumerate(ips, 1):
+            ip_host = f"[{ip}]" if ":" in ip else ip
+            pinned = urlunparse(p._replace(netloc=f"{ip_host}:{port}"))
+            try:
+                resp = client.post(pinned, content=body, headers=headers, extensions=extensions)
+                break
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if n == len(ips):
+                    raise
     log_event(log, "webhook delivered", status=resp.status_code, event=payload.get("event"),
               job_id=payload.get("job_id"))
     resp.raise_for_status()
