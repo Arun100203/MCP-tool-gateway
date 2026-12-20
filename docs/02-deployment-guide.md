@@ -81,6 +81,17 @@ terraform -chdir=infra/terraform/bootstrap output
 
 Note the outputs `state_bucket`, `ecr_repository_url` and `deploy_role_arn`.
 If the account already has a GitHub OIDC provider, add `-var create_oidc_provider=false`.
+
+**Check which OIDC subject format your repository uses** before applying. Newer repositories send an
+*immutable* subject (`repo:OWNER@OWNER_ID/REPO@REPO_ID`), and a role that expects `repo:OWNER/REPO` then fails
+with `Not authorized to perform sts:AssumeRoleWithWebIdentity`:
+
+```bash
+gh api repos/<OWNER>/<REPO>/actions/oidc/customization/sub
+# "use_immutable_subject": true  → pass the prefix it prints:
+terraform -chdir=infra/terraform/bootstrap apply -var github_repo=<OWNER>/<REPO> \
+  -var 'github_sub_prefix=<sub_claim_prefix from above>'
+```
 The bootstrap state stays in `infra/terraform/bootstrap/terraform.tfstate`; keep it safe (it is in `.gitignore`).
 
 ## 5. Configure GitHub

@@ -28,6 +28,16 @@ variable "github_repo" {
   description = "GitHub repository allowed to deploy, as OWNER/REPO."
 }
 
+variable "github_sub_prefix" {
+  type        = string
+  default     = ""
+  description = <<-EOT
+    The start of the OIDC "sub" claim GitHub sends for this repository. Leave empty for the classic format
+    (repo:OWNER/REPO). Repositories that use immutable subjects send repo:OWNER@OWNER_ID/REPO@REPO_ID instead;
+    read the exact value with: gh api repos/OWNER/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix
+  EOT
+}
+
 variable "create_oidc_provider" {
   type        = bool
   default     = true
@@ -118,7 +128,8 @@ data "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
-  oidc_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  sub_prefix = var.github_sub_prefix != "" ? var.github_sub_prefix : "repo:${var.github_repo}"
+  oidc_arn   = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
 }
 
 data "aws_iam_policy_document" "deploy_trust" {
@@ -133,11 +144,12 @@ data "aws_iam_policy_document" "deploy_trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Only the main branch and the repository's GitHub environments (dev, prod) may deploy.
+    # Only jobs running in this repository's GitHub environments (dev, prod) may deploy. The deploy job always
+    # declares an environment, so the branch name (main or master) does not matter here.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main", "repo:${var.github_repo}:environment:*"]
+      values   = ["${local.sub_prefix}:environment:*"]
     }
   }
 }
