@@ -1,0 +1,6 @@
+# Copy to backend.hcl. The bucket is the "state_bucket" output of infra/terraform/bootstrap.
+bucket       = "mcp-gateway-tfstate-ACCOUNT_ID"
+key          = "mcp-gateway/dev.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true # S3-native state locking (Terraform >= 1.10), no DynamoDB lock table

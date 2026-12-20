@@ -1,0 +1,3 @@
+region       = "us-east-1"
+alert_emails = ["you@example.com"]
+# image_tag is passed by CI / make deploy

@@ -1,0 +1,81 @@
+name: deploy
+
+# main -> dev automatically; prod by manual dispatch (protect the "prod" GitHub environment with reviewers).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  id-token: write # GitHub OIDC -> AWS role, no stored AWS keys
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment || 'dev' }}
+    env:
+      ENV: ${{ inputs.environment || 'dev' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # arm64 image built under QEMU on the standard (cheapest) runner.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          provenance: false # Lambda rejects image indexes with attestation manifests
+          tags: ${{ steps.ecr.outputs.registry }}/mcp-gateway:${{ env.IMAGE_TAG }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform apply
+        working-directory: infra/terraform/envs/${{ env.ENV }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=mcp-gateway/${ENV}.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform apply -input=false -auto-approve \
+            -var "image_tag=${IMAGE_TAG}" \
+            -var "region=${AWS_REGION}" \
+            -var 'alert_emails=${{ vars.ALERT_EMAILS || '[]' }}'
+          echo "SYNC_FN=$(terraform output -raw sync_function_name)" >> "$GITHUB_ENV"
+          echo "HEALTH_URL=$(terraform output -raw health_url)" >> "$GITHUB_ENV"
+
+      - name: Sync upstream tool registry
+        run: |
+          aws lambda invoke --function-name "$SYNC_FN" --cli-read-timeout 310 out.json >/dev/null
+          python3 -c "import json;r=json.load(open('out.json'));print(json.dumps(r,indent=1)[:2000]);assert 'errorMessage' not in r"
+
+      - name: Smoke test
+        run: curl -fsS --retry 3 "$HEALTH_URL"

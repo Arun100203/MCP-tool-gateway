@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MGW_API_KEY_PEPPER: ci-only-pepper-0123456789abcdef
+      MGW_LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - name: Lint
+        run: ruff check src tests eval examples
+      - name: Tests
+        run: pytest -q
+      - name: Retrieval accuracy gate
+        run: mcp-gateway eval --min-recall-at-3 0.9
+      - name: Token and cost comparison (simulated, free)
+        run: mcp-gateway bench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: eval/reports/
+
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Format
+        run: terraform fmt -check -recursive infra/terraform
+      - name: Validate
+        run: |
+          for d in infra/terraform/bootstrap infra/terraform/envs/dev infra/terraform/envs/prod; do
+            terraform -chdir=$d init -backend=false -input=false
+            terraform -chdir=$d validate
+          done

@@ -1,0 +1,41 @@
+name: llm-benchmark
+
+# Real Claude runs: direct exposure vs dynamic discovery. Costs money, so manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Number of tasks (0 = all)"
+        default: "3"
+      model:
+        default: claude-opus-5-5
+      effort:
+        type: choice
+        options: [low, medium, high]
+        default: medium
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      MGW_API_KEY_PEPPER: ci-only-pepper-0123456789abcdef
+      MGW_LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - run: >
+          mcp-gateway bench --mode llm --model "${{ inputs.model }}" --effort "${{ inputs.effort }}"
+          --limit "${{ inputs.limit }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llm-benchmark
+          path: eval/reports/

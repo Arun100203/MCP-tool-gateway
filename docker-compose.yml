@@ -1,0 +1,36 @@
+# Local stack: gateway + DynamoDB Local (persistent registry, jobs, usage) + optional Qdrant.
+#   docker compose up --build                 # gateway on http://localhost:8080/mcp
+#   docker compose --profile qdrant up        # also run Qdrant and use it as the vector store
+services:
+  gateway:
+    build: .
+    entrypoint: ["python", "-m", "mcp_gateway.cli", "serve", "--host", "0.0.0.0", "--port", "8080"]
+    working_dir: /var/task
+    ports: ["127.0.0.1:8080:8080"]
+    env_file: [{path: .env, required: false}]
+    environment:
+      MGW_BACKEND: local
+      MGW_CONFIG_PATH: /var/task/config/gateway.yaml
+      MGW_DYNAMODB_ENDPOINT: http://dynamodb:8000
+      MGW_DATA_DIR: /tmp/mgw
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_REGION: us-east-1
+    depends_on: [dynamodb]
+
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    ports: ["127.0.0.1:8000:8000"]   # lets a gateway run from .venv reach it at http://localhost:8000
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    volumes: [dynamodb-data:/home/dynamodblocal/data]
+    user: root
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    profiles: [qdrant]
+    ports: ["127.0.0.1:6333:6333"]
+    volumes: [qdrant-data:/qdrant/storage]
+
+volumes:
+  dynamodb-data:
+  qdrant-data:

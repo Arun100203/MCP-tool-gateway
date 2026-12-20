@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-gateway"
+version = "0.1.0"
+description = "Single-tool MCP gateway: semantic tool discovery, one execution gateway, token and cost savings tracking."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+  "mcp>=2.4,<3",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.5",
+  "python-dotenv>=1.0",
+  "pyyaml>=6.0",
+  "numpy>=2.0",
+  "jsonschema>=4.23",
+  "httpx>=0.27",
+  "boto3>=1.35",
+  "mangum>=0.19",
+  "pyjwt[crypto]>=2.9",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+bench = ["anthropic>=2.0"]
+qdrant = ["qdrant-client>=1.12"]
+dev = [
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "moto[dynamodb,s3,sqs,sns]>=5.0",
+  "ruff>=0.7",
+  "anthropic>=2.0",
+]
+
+[project.scripts]
+mcp-gateway = "mcp_gateway.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_gateway"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101", "S311", "B008", "S603", "S607"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+"examples/**" = ["S"]
+"eval/**" = ["S"]

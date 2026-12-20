@@ -1,0 +1,50 @@
+{"query": "show me all repos in the acme org", "expected": ["devtools.list_repositories"]}
+{"query": "what is the default branch and open PR count of payments-api", "expected": ["devtools.get_repository"]}
+{"query": "find where process_refund is defined in the codebase", "expected": ["devtools.search_code"]}
+{"query": "read the README file from the web-app repository", "expected": ["devtools.get_file_contents"]}
+{"query": "what changed on main this week, recent commits", "expected": ["devtools.list_commits"]}
+{"query": "make a new feature branch off main", "expected": ["devtools.create_branch"]}
+{"query": "remove the stale hotfix branch", "expected": ["devtools.delete_branch"]}
+{"query": "which PRs are waiting for review", "expected": ["devtools.list_pull_requests"]}
+{"query": "show the files changed and CI status of PR 42", "expected": ["devtools.get_pull_request"]}
+{"query": "open a PR from my branch into main", "expected": ["devtools.create_pull_request"]}
+{"query": "approve pull request 17", "expected": ["devtools.review_pull_request"]}
+{"query": "squash and merge the PR", "expected": ["devtools.merge_pull_request"]}
+{"query": "list open bugs labelled p1", "expected": ["devtools.list_issues"]}
+{"query": "file a bug report about the login crash", "expected": ["devtools.create_issue"]}
+{"query": "leave a comment on issue 12", "expected": ["devtools.add_issue_comment"]}
+{"query": "which CI builds failed today", "expected": ["devtools.list_workflow_runs"]}
+{"query": "why did build 9001 fail, show the log", "expected": ["devtools.get_workflow_run"]}
+{"query": "trigger the deploy pipeline for production", "expected": ["devtools.run_workflow"]}
+{"query": "post an update in the #deploys channel", "expected": ["workspace.slack_send_message"]}
+{"query": "what slack channels exist for the payments team", "expected": ["workspace.slack_list_channels"]}
+{"query": "search chat history for the outage discussion", "expected": ["workspace.slack_search_messages"]}
+{"query": "email the vendor about the invoice", "expected": ["workspace.email_send"]}
+{"query": "find emails from the auditor about compliance", "expected": ["workspace.email_search"]}
+{"query": "read the whole email conversation with the customer", "expected": ["workspace.email_get_thread"]}
+{"query": "what meetings do I have tomorrow", "expected": ["workspace.calendar_list_events"]}
+{"query": "schedule a 30 minute sync with dana", "expected": ["workspace.calendar_create_event"]}
+{"query": "when are alice and bob both free next week", "expected": ["workspace.calendar_find_free_slots"]}
+{"query": "look up the runbook for database failover in the wiki", "expected": ["workspace.docs_search"]}
+{"query": "open wiki page d7", "expected": ["workspace.docs_get_document"]}
+{"query": "write up the postmortem as a new wiki page", "expected": ["workspace.docs_create_document"]}
+{"query": "raise a jira ticket for the payment failures", "expected": ["workspace.create_ticket"]}
+{"query": "what is the status of PAY-123", "expected": ["workspace.get_ticket"]}
+{"query": "find all open tickets in project PAY", "expected": ["workspace.search_tickets"]}
+{"query": "move PAY-7 to done", "expected": ["workspace.transition_ticket"]}
+{"query": "give ticket PAY-9 to carol", "expected": ["workspace.assign_ticket"]}
+{"query": "who is dana lee and what team is she on", "expected": ["workspace.user_lookup"]}
+{"query": "delete the slack message I posted by mistake", "expected": ["workspace.slack_delete_message"]}
+{"query": "what tables are in the analytics warehouse", "expected": ["data.list_tables"]}
+{"query": "what columns does the orders table have", "expected": ["data.describe_table"]}
+{"query": "run a select on the payments table to count rows per day", "expected": ["data.run_sql_query"]}
+{"query": "how many daily active users did we have last month", "expected": ["data.get_metric"]}
+{"query": "predict revenue for the next 30 days", "expected": ["data.forecast_metric"]}
+{"query": "list the analytics dashboards owned by finance", "expected": ["data.list_dashboards"]}
+{"query": "build a new dashboard with revenue and churn charts", "expected": ["data.create_dashboard"]}
+{"query": "check the customers table for duplicates and nulls", "expected": ["data.data_quality_check"]}
+{"query": "export last year's orders to a csv file", "expected": ["data.export_report"]}
+{"query": "recompute the revenue table for january", "expected": ["data.run_backfill"]}
+{"query": "notify the team on slack", "expected": ["workspace.slack_send_message"]}
+{"query": "kpi trend for churn", "expected": ["data.get_metric"]}
+{"query": "is the build green on main", "expected": ["devtools.list_workflow_runs"]}

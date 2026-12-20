@@ -1,0 +1,187 @@
+# One-time, per AWS account: Terraform state bucket, the ECR repository shared by all environments, and the
+# GitHub Actions OIDC deploy role (no long-lived AWS keys in GitHub).
+#
+#   terraform -chdir=infra/terraform/bootstrap init
+#   terraform -chdir=infra/terraform/bootstrap apply -var github_repo=OWNER/REPO
+#
+# State for this stack stays local (terraform.tfstate in this folder); keep it safe or migrate it to the bucket.
+
+terraform {
+  required_version = ">= 1.10"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = ">= 6.0, < 7.0" }
+  }
+}
+
+variable "region" {
+  type    = string
+  default = "us-east-1"
+}
+
+variable "project" {
+  type    = string
+  default = "mcp-gateway"
+}
+
+variable "github_repo" {
+  type        = string
+  description = "GitHub repository allowed to deploy, as OWNER/REPO."
+}
+
+variable "create_oidc_provider" {
+  type        = bool
+  default     = true
+  description = "Set false if the account already has the token.actions.githubusercontent.com provider."
+}
+
+provider "aws" {
+  region = var.region
+  default_tags {
+    tags = { Project = var.project, ManagedBy = "terraform", Stack = "bootstrap" }
+  }
+}
+
+data "aws_caller_identity" "me" {}
+
+locals {
+  account_id = data.aws_caller_identity.me.account_id
+}
+
+# ---------------------------------------------------------------------------------------------- state bucket
+
+resource "aws_s3_bucket" "state" {
+  bucket = "${var.project}-tfstate-${local.account_id}"
+}
+
+resource "aws_s3_bucket_versioning" "state" {
+  bucket = aws_s3_bucket.state.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
+  bucket = aws_s3_bucket.state.id
+  rule {
+    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "state" {
+  bucket                  = aws_s3_bucket.state.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "state" {
+  bucket = aws_s3_bucket.state.id
+  rule {
+    id     = "old-state-versions"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration { noncurrent_days = 90 }
+  }
+}
+
+# ------------------------------------------------------------------------------------------------------- ECR
+
+resource "aws_ecr_repository" "app" {
+  name                 = var.project
+  image_tag_mutability = "IMMUTABLE"
+  image_scanning_configuration { scan_on_push = true }
+  encryption_configuration { encryption_type = "AES256" }
+}
+
+resource "aws_ecr_lifecycle_policy" "app" {
+  repository = aws_ecr_repository.app.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Keep the 20 most recent images (storage costs $0.10/GB-month)"
+      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 20 }
+      action       = { type = "expire" }
+    }]
+  })
+}
+
+# ------------------------------------------------------------------------------------- GitHub OIDC deploy role
+
+resource "aws_iam_openid_connect_provider" "github" {
+  count          = var.create_oidc_provider ? 1 : 0
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.create_oidc_provider ? 0 : 1
+  url   = "https://token.actions.githubusercontent.com"
+}
+
+locals {
+  oidc_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+}
+
+data "aws_iam_policy_document" "deploy_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [local.oidc_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    # Only the main branch and the repository's GitHub environments (dev, prod) may deploy.
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = ["repo:${var.github_repo}:ref:refs/heads/main", "repo:${var.github_repo}:environment:*"]
+    }
+  }
+}
+
+resource "aws_iam_role" "deploy" {
+  name                 = "${var.project}-github-deploy"
+  assume_role_policy   = data.aws_iam_policy_document.deploy_trust.json
+  max_session_duration = 3600
+}
+
+# Terraform creates Lambda, API Gateway, DynamoDB, S3, SQS, SNS, ECS, SSM, Budgets and CloudWatch resources.
+# PowerUserAccess covers those; IAM is limited to roles and policies named after the project.
+resource "aws_iam_role_policy_attachment" "deploy_power" {
+  role       = aws_iam_role.deploy.name
+  policy_arn = "arn:aws:iam::aws:policy/PowerUserAccess"
+}
+
+data "aws_iam_policy_document" "deploy_iam" {
+  statement {
+    sid = "ProjectRolesAndPolicies"
+    actions = [
+      "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:TagRole", "iam:UntagRole",
+      "iam:PassRole", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole",
+      "iam:PutRolePolicy", "iam:GetRolePolicy", "iam:DeleteRolePolicy", "iam:AttachRolePolicy",
+      "iam:DetachRolePolicy", "iam:UpdateAssumeRolePolicy",
+    ]
+    resources = ["arn:aws:iam::${local.account_id}:role/${var.project}-*"]
+  }
+}
+
+resource "aws_iam_role_policy" "deploy_iam" {
+  name   = "project-iam"
+  role   = aws_iam_role.deploy.id
+  policy = data.aws_iam_policy_document.deploy_iam.json
+}
+
+output "state_bucket" {
+  value = aws_s3_bucket.state.bucket
+}
+
+output "ecr_repository_url" {
+  value = aws_ecr_repository.app.repository_url
+}
+
+output "deploy_role_arn" {
+  value = aws_iam_role.deploy.arn
+}
