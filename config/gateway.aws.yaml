@@ -2,15 +2,20 @@
 # Secrets are never written here: header/env values may reference "env:NAME" or "ssm:/parameter/path".
 
 upstreams:
-  # Demo: the sample servers run in-process inside the Lambda/Fargate image. Replace them with your real
-  # upstreams (transport http | sse). stdio servers cannot run in Lambda: wrap them as HTTP services first.
-  - name: devtools
-    transport: inprocess
-    target: examples.mcp_servers.devtools:server
+  # GitHub's hosted MCP server, read-only. Every caller acts through this one token, so it decides what can be seen.
+  # The parameter holds the whole header value ("Bearer <token>"). Lambda may only read /mcp-gateway/<env>/*, so a
+  # prod deployment needs its own path here.
+  - name: github
+    transport: http
+    url: https://api.githubcopilot.com/mcp/
+    headers:
+      Authorization: "ssm:/mcp-gateway/dev/github-token"
+      X-MCP-Readonly: "true"
+      X-MCP-Toolsets: "repos,issues,pull_requests"
     tags: [engineering]
-    tools:
-      run_workflow: {expected_duration_s: 900, max_runtime_s: 3600}
 
+  # Demo servers, run in-process inside the Lambda/Fargate image. Replace them with your real upstreams
+  # (transport http | sse). stdio servers cannot run in Lambda: wrap them as HTTP services first.
   - name: workspace
     transport: inprocess
     target: examples.mcp_servers.workspace:server
@@ -24,24 +29,13 @@ upstreams:
       export_report: {expected_duration_s: 1200, max_runtime_s: 7200}
       run_backfill: {expected_duration_s: 2700, max_runtime_s: 7200, idempotent: false}
 
-  # Examples of real upstreams:
-  # - name: github
-  #   transport: http
-  #   url: https://api.githubcopilot.com/mcp/
-  #   headers: {Authorization: "ssm:/mcp-gateway/upstreams/github-token"}
-  #   protocol: legacy
-  # - name: localfs
-  #   transport: stdio
-  #   command: npx
-  #   args: ["-y", "@modelcontextprotocol/server-filesystem", "/srv/data"]
-
 roles:
   default:
     allow: ["*"]
     deny: ["*.delete_*"]
     allow_destructive: false
   engineer:
-    allow: ["devtools.*", "workspace.*", "data.*"]
+    allow: ["github.*", "workspace.*", "data.*"]
     allow_destructive: true
   admin:
     allow: ["*"]
