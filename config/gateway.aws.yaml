@@ -43,15 +43,15 @@ upstreams:
   #
   # `headers` here is a low-permission service token, used only to list the server's tools during sync.
   - name: atlassian  # an Atlassian admin must allow API tokens
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://mcp.atlassian.com/v2/mcp?tools=all
     headers: {Authorization: "ssm:/mcp-gateway/dev/atlassian-token"}
     user_auth:
       scheme: basic
-      help: "Create an API token in your Atlassian account, then enter it as your-email:token."
-      help_url: https://id.atlassian.com/manage-profile/security/api-tokens
+      help: "Create an API token (the link opens Atlassian's MCP form; keep only the read and search scopes), then enter it as your-email:token."
+      help_url: https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=mcp-v2&selectedScopes=all
     tags: [engineering]
 
   - name: datadog  # the host depends on your Datadog site (this is US1)
@@ -75,7 +75,7 @@ upstreams:
   # Google Workspace: one OAuth client for all six (redirect URI: <gateway URL>/oauth/callback). Google lists these
   # tools without a sign-in, so no service token is needed.
   - name: gmail
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://gmailmcp.googleapis.com/mcp/v1
@@ -92,7 +92,7 @@ upstreams:
     tags: [collaboration]
 
   - name: drive
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://drivemcp.googleapis.com/mcp/v1
@@ -104,7 +104,7 @@ upstreams:
     tags: [collaboration]
 
   - name: docs
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://docsmcp.googleapis.com/mcp/v1
@@ -116,7 +116,7 @@ upstreams:
     tags: [collaboration]
 
   - name: sheets
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://sheetsmcp.googleapis.com/mcp/v1
@@ -128,7 +128,7 @@ upstreams:
     tags: [collaboration]
 
   - name: slides
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://slidesmcp.googleapis.com/mcp/v1
@@ -140,7 +140,7 @@ upstreams:
     tags: [collaboration]
 
   - name: calendar
-    enabled: false
+    enabled: true
     read_only: true
     transport: http
     url: https://calendarmcp.googleapis.com/mcp/v1
@@ -154,6 +154,7 @@ upstreams:
   # Demo servers, run in-process inside the Lambda/Fargate image. Replace them with your real upstreams
   # (transport http | sse). stdio servers cannot run in Lambda: wrap them as HTTP services first.
   - name: workspace
+    enabled: false  # made-up emails, meetings, documents and tickets, easily mistaken for the real servers above
     transport: inprocess
     target: examples.mcp_servers.workspace:server
     tags: [collaboration]

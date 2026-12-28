@@ -122,10 +122,11 @@ async def test_read_only_upstream_registers_only_read_only_tools(container):
     assert container.store.get_tool("workspace.slack_send_message") is None
 
 
-def test_aws_config_ships_untested_upstreams_switched_off():
+def test_aws_config_personal_servers_are_read_only_and_never_shared():
     from mcp_gateway.config import load_gateway_config
 
     cfg = load_gateway_config("config/gateway.aws.yaml")
-    for name in ("atlassian", "datadog", "postman"):
-        up = cfg.upstream(name)
-        assert up and not up.enabled and up.read_only
+    personal = {u.name: u for u in cfg.upstreams if u.user_auth}
+    assert {n for n, u in personal.items() if u.enabled} == {"atlassian", "gmail", "drive", "docs", "sheets", "slides",
+                                                            "calendar"}
+    assert all(u.read_only for u in personal.values())

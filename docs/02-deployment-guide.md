@@ -158,8 +158,9 @@ aws ssm put-parameter --type SecureString --name /mcp-gateway/dev/upstreams/gith
 ```
 
 `read_only: true` on an upstream registers only the tools that server marks read-only. `config/gateway.aws.yaml` has
-Atlassian, Datadog, Postman and six Google Workspace entries with `enabled: false`; they have not been tested with
-real accounts.
+Atlassian and six Google Workspace servers switched on, and Datadog and Postman with `enabled: false`. None has been
+tested with a real account yet. The demo `workspace` server is off there because its made-up emails and tickets could be
+mistaken for real ones.
 
 ### 6.1 Each person's own account (`user_auth`)
 
@@ -169,11 +170,16 @@ their gateway key, and paste a token or sign in. Until then, calls to that serve
 1. Give each person their own key: `mcp-gateway keys create --subject <person> --roles engineer`.
 2. Set `enabled: true` for the server and allow `"<name>.*"` for a role.
 3. Atlassian, Datadog, Postman: store a low-permission service token in the SSM parameter named in `headers`. It is
-   used only to list the tools.
-4. Google: create a **Web application** OAuth client in Google Cloud, enable the MCP services you need, tick "Use this
-   client for an AI-powered agent", and add the redirect URI `<gateway URL>/oauth/callback`. Store the client id and
-   secret in the two SSM parameters named in the config. If `drive.read_file_content` is quarantined after the sync,
-   read its description and run `mcp-gateway tools approve drive.read_file_content`.
+   used only to list the tools. For Atlassian the value is `Basic <base64 of email:token>`, and an organization admin
+   must first turn on **API token** under Atlassian Administration > Connectors > Atlassian MCP server > Authentication.
+4. Google: in one Google Cloud project, enable both the MCP services (`gmailmcp`, `drivemcp`, `docsmcp`, `sheetsmcp`,
+   `slidesmcp`, `calendarmcp`) and the product APIs (`gmail`, `drive`, `docs`, `sheets`, `slides`, `calendar-json`), all
+   under `.googleapis.com`. Set up the consent screen, add the scopes from the config, then create a **Web application**
+   OAuth client with "Use this client for an AI-powered agent" ticked and the redirect URI
+   `<gateway URL>/oauth/callback`. Store the client id and secret in the two SSM parameters named in the config. While
+   an External app is in "Testing", only its listed test users can sign in, and they must reconnect every 7 days.
+   If `drive.read_file_content` is quarantined after the sync, read its description and run
+   `mcp-gateway tools approve drive.read_file_content`.
 5. When someone leaves: revoke their key, then `mcp-gateway connections remove --subject <person>`.
 
 Also set roles, tenants (`webhook_domains` = hosts allowed to receive job webhooks) and `pricing_model`.
