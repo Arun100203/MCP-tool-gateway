@@ -7,6 +7,7 @@ more accurate than an approximate vector database. The index is serialized to a 
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -34,6 +35,8 @@ def tool_text(t: ToolRecord) -> str:
     if t.title:
         parts.append(t.title)
     parts.append(t.description)
+    if t.search_hints:
+        parts.append(f"Use for: {t.search_hints}")
     props = (t.input_schema or {}).get("properties") or {}
     if props:
         params = []
@@ -44,6 +47,13 @@ def tool_text(t: ToolRecord) -> str:
     if t.tags:
         parts.append("Tags: " + ", ".join(t.tags))
     return ". ".join(p for p in parts if p)
+
+
+def index_hash(t: ToolRecord) -> str:
+    """Changes whenever the indexed text may have changed, so that the tool is embedded again."""
+    if not t.search_hints:
+        return t.schema_hash
+    return hashlib.sha256(f"{t.schema_hash}|{t.search_hints}".encode()).hexdigest()[:32]
 
 
 @dataclass
@@ -82,20 +92,20 @@ class ToolIndex:
     @classmethod
     def build(cls, records: list[ToolRecord], embedder: Embedder, previous: ToolIndex | None = None
               ) -> tuple[ToolIndex, dict[str, int]]:
-        """Build an index, re-using vectors from `previous` for tools whose schema hash did not change."""
+        """Build an index, re-using vectors from `previous` for tools whose schema and hints did not change."""
         records = [r for r in records if not r.disabled]
         reuse: dict[str, np.ndarray] = {}
         if previous is not None and previous.embedder_id == embedder.id:
             for tid, h, i in zip(previous.ids, previous.hashes, range(previous.size), strict=True):
                 reuse[f"{tid}|{h}"] = previous.vectors[i]
         texts = [tool_text(r) for r in records]
-        need = [i for i, r in enumerate(records) if f"{r.id}|{r.schema_hash}" not in reuse]
+        need = [i for i, r in enumerate(records) if f"{r.id}|{index_hash(r)}" not in reuse]
         need_set = set(need)
         fresh = embedder.embed([texts[i] for i in need]) if need else np.zeros((0, embedder.dim), np.float32)
         vecs = np.zeros((len(records), embedder.dim), dtype=np.float32)
         fi = 0
         for i, r in enumerate(records):
-            key = f"{r.id}|{r.schema_hash}"
+            key = f"{r.id}|{index_hash(r)}"
             if i not in need_set:
                 vecs[i] = reuse[key]
             else:
@@ -104,7 +114,7 @@ class ToolIndex:
         idx = cls(
             embedder_id=embedder.id,
             ids=[r.id for r in records],
-            hashes=[r.schema_hash for r in records],
+            hashes=[index_hash(r) for r in records],
             vectors=vecs,
             doc_tokens=[tokenize(t) for t in texts],
             name_tokens=[set(tokenize(r.name)) | {r.name.lower(), r.id.lower()} for r in records],

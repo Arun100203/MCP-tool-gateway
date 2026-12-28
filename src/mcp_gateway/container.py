@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from mcp_gateway.auth import Authenticator, Policy, RateLimiter
+from mcp_gateway.auth.connections import UserConnections
 from mcp_gateway.config import GatewayConfig, Settings, get_settings, load_gateway_config
 from mcp_gateway.gateway import GatewayService
 from mcp_gateway.jobs.backends import (
@@ -45,6 +46,7 @@ class Container:
     policy: Policy
     auth: Authenticator
     gateway: GatewayService
+    connections: UserConnections
 
 
 def webhook_secret(settings: Settings, secrets: SecretResolver, tenant: str) -> str:
@@ -103,7 +105,9 @@ def build_container(settings: Settings | None = None, config: GatewayConfig | No
         except Exception:  # noqa: BLE001 - optional; in-memory search is the fallback
             qdrant = None
     index = IndexManager(embedder, blobs, store, refresh_s=s.index_refresh_s, qdrant=qdrant)
-    upstreams = UpstreamManager(cfg, secrets)
+    connections = UserConnections(cfg, store, secrets, s.user_token_key_ref, s.public_url or "http://127.0.0.1:8080")
+    upstreams = UpstreamManager(cfg, secrets, connections)
+    connections.probe = upstreams.probe
     jobs = JobService(s, cfg, store, blobs, dispatcher, notifier, upstreams, counter, launcher, runner_kind)
     if isinstance(dispatcher, LocalDispatcher):
         dispatcher.handler = jobs.process
@@ -111,7 +115,8 @@ def build_container(settings: Settings | None = None, config: GatewayConfig | No
     policy = Policy(cfg)
     auth = Authenticator(s, store, secrets)
     gateway = GatewayService(s, cfg, store, index, upstreams, jobs, counter, meter, policy, RateLimiter(store, cfg))
-    return Container(s, cfg, secrets, store, blobs, counter, index, upstreams, jobs, meter, policy, auth, gateway)
+    return Container(s, cfg, secrets, store, blobs, counter, index, upstreams, jobs, meter, policy, auth, gateway,
+                     connections)
 
 
 @lru_cache(maxsize=1)

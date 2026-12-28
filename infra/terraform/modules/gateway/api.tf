@@ -40,6 +40,17 @@ resource "aws_apigatewayv2_route" "protected" {
   authorizer_id      = aws_apigatewayv2_authorizer.key.id
 }
 
+# No key needed: two static pages, and where MCP clients sign in. They read and change data only through /v1/*.
+resource "aws_apigatewayv2_route" "pages" {
+  for_each = toset([
+    "GET /connect", "GET /oauth/callback",
+    "GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp",
+  ])
+  api_id    = aws_apigatewayv2_api.http.id
+  route_key = each.key
+  target    = "integrations/${aws_apigatewayv2_integration.api.id}"
+}
+
 resource "aws_apigatewayv2_route" "health" {
   api_id    = aws_apigatewayv2_api.http.id
   route_key = "GET /health"

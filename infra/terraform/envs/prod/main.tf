@@ -57,6 +57,18 @@ output "mcp_url" {
   value = module.gateway.mcp_url
 }
 
+output "connect_url" {
+  value = module.gateway.connect_url
+}
+
+output "user_pool_id" {
+  value = module.gateway.user_pool_id
+}
+
+output "claude_login_command" {
+  value = module.gateway.claude_login_command
+}
+
 output "health_url" {
   value = module.gateway.health_url
 }

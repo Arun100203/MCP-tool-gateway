@@ -8,6 +8,7 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -65,6 +66,12 @@ class Settings(BaseSettings):
     heartbeat_s: float = 30.0
     stale_heartbeat_s: float = 180.0
     response_token_budget: int = 2000
+
+    # action=code: a sandboxed script that calls read-only tools and returns only what it prints
+    code_enabled: bool = True
+    code_timeout_s: float = 20.0  # must end before the API Lambda (29 s) and API Gateway (30 s) do
+    code_max_calls: int = 20
+    code_max_steps: int = 200_000
     result_retention_days: int = 7
 
     # Tokens and cost
@@ -75,8 +82,14 @@ class Settings(BaseSettings):
     auth_mode: Literal["api_key", "jwt", "both", "disabled"] = "api_key"
     api_key_pepper_ref: str = "env:MGW_API_KEY_PEPPER"
     trust_apigw_authorizer: bool = False
+    # Personal connections (upstreams with user_auth)
+    user_token_key_ref: str = "env:MGW_USER_TOKEN_KEY"  # noqa: S105 - a reference; encrypts tokens at rest
+    public_url: str = ""  # where browsers reach this gateway; OAuth redirects go to <public_url>/oauth/callback
+    # Login (Cognito or another OIDC provider), used when auth_mode is jwt or both
     jwt_issuer: str = ""
-    jwt_audience: str = ""
+    jwt_audience: str = ""  # accepted client ids, comma-separated; required with jwt_issuer
+    login_url: str = ""  # Cognito domain; adds "Sign in" to /connect
+    login_web_client_id: str = ""  # public client of the /connect page
     jwt_tenant_claim: str = "custom:tenant"
     jwt_roles_claim: str = "cognito:groups"
 
@@ -105,6 +118,51 @@ class ToolOverride(BaseModel):
     tags: list[str] = Field(default_factory=list)
     disabled: bool = False
     idempotent: bool | None = None
+    search_hints: str = Field(default="", max_length=400)  # words people use for this tool; only search sees them
+
+
+def _https_or_local(url: str) -> bool:
+    p = urlparse(url)
+    local = p.scheme == "http" and p.hostname in ("localhost", "127.0.0.1")
+    return bool(p.hostname) and (p.scheme == "https" or local)
+
+
+class OAuthConfig(BaseModel):
+    """An OAuth 2.0 client you registered with the provider. Redirect URI: <public_url>/oauth/callback."""
+
+    authorize_url: str
+    token_url: str
+    client_id: str  # literal, "ssm:/path" or "env:VAR"
+    client_secret: str = ""  # "ssm:/path" or "env:VAR" only
+    scopes: list[str] = Field(default_factory=list)
+    extra_params: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check(self) -> OAuthConfig:
+        if not (_https_or_local(self.authorize_url) and _https_or_local(self.token_url)):
+            raise ValueError("OAuth URLs must use https")
+        if self.client_secret and not self.client_secret.startswith(("ssm:", "env:")):
+            raise ValueError("client_secret must be an ssm: or env: reference, never the secret itself")
+        return self
+
+
+class UserAuthConfig(BaseModel):
+    """Every caller uses their own credential for this server; `headers` are then used only to list its tools."""
+
+    paste: bool = True  # people may paste a token on /connect
+    scheme: Literal["bearer", "basic", "raw"] = "bearer"  # basic: the person enters email:token
+    header: str = "Authorization"
+    help: str = ""
+    help_url: str = ""
+    oauth: OAuthConfig | None = None  # adds a "Sign in" button
+
+    @model_validator(mode="after")
+    def _check(self) -> UserAuthConfig:
+        if not self.paste and self.oauth is None:
+            raise ValueError("user_auth needs paste: true or an oauth section")
+        if self.help_url and not self.help_url.startswith("https://"):
+            raise ValueError("help_url must use https")
+        return self
 
 
 class UpstreamServerConfig(BaseModel):
@@ -119,6 +177,8 @@ class UpstreamServerConfig(BaseModel):
     protocol: str = "auto"  # auto | legacy | a pinned modern version
     timeout_s: float = 25.0
     enabled: bool = True
+    read_only: bool = False  # register only the tools this server itself marks read-only
+    user_auth: UserAuthConfig | None = None  # each caller connects their own account
     tags: list[str] = Field(default_factory=list)
     description: str = ""
     tools: dict[str, ToolOverride] = Field(default_factory=dict)
@@ -138,6 +198,8 @@ class UpstreamServerConfig(BaseModel):
             raise ValueError(f"{self.name}: command is required for stdio transport")
         if self.transport is TransportKind.inprocess and not self.target:
             raise ValueError(f"{self.name}: target is required for inprocess transport")
+        if self.user_auth and (self.transport is not TransportKind.http or not _https_or_local(self.url or "")):
+            raise ValueError(f"{self.name}: user_auth needs transport http and an https url")
         return self
 
 

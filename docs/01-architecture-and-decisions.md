@@ -10,12 +10,13 @@ about 6,000–7,000 input tokens per turn before the conversation starts, and 50
 choose tools worse when shown hundreds of near-duplicates.
 
 The MCP Gateway sits between agents and the upstream MCP servers and exposes exactly **one** MCP tool,
-`tool_gateway` (about 465 tokens). Through it an agent can:
+`tool_gateway` (about 568 tokens). Through it an agent can:
 
 1. **search** a central registry of every upstream tool (hybrid semantic + lexical ranking),
 2. **describe** the input schema of the few tools it intends to use,
 3. **execute** a tool through the gateway (validated, authorized, normalized, trimmed to a token budget),
-4. track **jobs** for tools that run for minutes or hours.
+4. run a short **code** script that calls read-only tools and returns only what it prints,
+5. track **jobs** for tools that run for minutes or hours.
 
 The gateway also measures what it saves (tokens and USD against direct exposure) and how well search picks the
 tools agents actually run (hit@1/3/5, MRR), and ships an offline evaluation and benchmark harness.
@@ -428,7 +429,7 @@ Each decision lists the alternatives considered and the trade-off accepted.
 | D3 | **Exact in-memory vector search** over an index file in S3 | pgvector, OpenSearch Serverless (≈ $350/month min), Pinecone, S3 Vectors | A tool catalog is small (hundreds to tens of thousands). Exact cosine over 10k × 512 floats is ~1 ms in numpy; the file (≈ 20 MB at 10k tools) loads once per Lambda container. Zero extra cost, zero extra service. | Index size bounded by Lambda memory; above ~50k tools use the optional Qdrant mirror (free cloud tier works) — already supported, with fallback to local search. |
 | D4 | **Hybrid ranking with RRF** (vector + BM25 + name + action intent) | Pure embeddings, LLM re-ranker | Tool names/ids and verbs matter; RRF is robust to score scales and needs no training. An LLM re-ranker would add latency and per-call cost. | Hand-set weights; evaluated with the offline harness and gated in CI. |
 | D5 | **Bedrock Titan Text Embeddings v2** in AWS; **hashing embedder** for dev/tests | OpenAI/Cohere APIs, self-hosted models | Same cloud, IAM auth, no new vendor or key; ~$0.02 per million tokens; query embeddings are cached. Hashing needs no network, so tests and CI are deterministic and free. | Titan needs model access enabled per region; the hashing embedder is lexical (documented accuracy is a floor, not the production number). |
-| D6 | **One MCP tool with four actions** | Three tools (search/describe/execute), many proxied tools | Smallest constant definition cost (~465 tokens) and one place to apply policy. `include_schema` folds describe into search for the common case. | Agents need one extra call per tool (search) compared with direct exposure; the benchmark accounts for it. |
+| D6 | **One MCP tool with five actions** | Three tools (search/describe/execute), many proxied tools | Smallest constant definition cost (~568 tokens) and one place to apply policy. `include_schema` folds describe into search for the common case. | Agents need one extra call per tool (search) compared with direct exposure; the benchmark accounts for it. |
 | D7 | **Hand-written compact input schema** for `tool_gateway` | SDK-generated schema from the function signature | The generated schema (anyOf/null/title noise) costs about twice the tokens on every request. | Must be kept in sync with the handler by hand (covered by tests). |
 | D8 | **Stateless Streamable HTTP with JSON responses** | Stateful sessions, SSE streaming | Any Lambda can serve any request; no sticky sessions or session store. | No server→client notifications (progress, sampling, elicitation) on the gateway connection; long work is reported through jobs and webhooks instead. |
 | D9 | **API Gateway HTTP API + Lambda authorizer with a 5-min cache** | REST API ($3.50/M), Lambda Function URL, Cognito-only | HTTP API is the cheapest gateway with throttling; the cached authorizer keeps auth cost near zero and rejects bad keys before the app Lambda runs. Function URLs have no throttling or authorizer. | A revoked key keeps working for up to 5 minutes (cache) — documented; set the TTL to 0 for instant revocation at higher cost. Clients must send `Authorization: Bearer`. |
@@ -447,11 +448,17 @@ Each decision lists the alternatives considered and the trade-off accepted.
 | D22 | **Valkey/ElastiCache dropped** in favor of Lambda memory + DynamoDB TTL cache | Valkey Serverless (≈ $6+/month min) or a node | The cache hit path is already fast; DynamoDB TTL items cost fractions of a cent and need no VPC. | Cache reads cost a DynamoDB read (~1 ms) instead of sub-ms. |
 | D23 | **MCP Python SDK 2.x (`MCPServer`, `Client`)** | FastMCP 1.x API, a hand-rolled JSON-RPC server | Current SDK; same client works for HTTP, SSE, stdio and in-process upstreams. | 2.x renamed APIs; pinned `mcp>=2.4,<3`. |
 | D24 | **ASGI lifespan started once per Lambda container** | Mangum's per-invocation lifespan | The MCP session manager can only be started once per instance; per-invocation startup fails on the second request. | Shutdown hooks never run in Lambda (the container is discarded) — nothing relies on them. |
+| D25 | **Our own small interpreter for `action=code`** | `exec` with restrictions; Lambda MicroVM/Fargate per script; a WASM or Node sandbox | Restricted `exec` is known to be escapable. A separate VM adds cost and start-up time. An allowlist interpreter needs no new AWS resource or dependency. | A small language, and weaker isolation than a VM, so only read-only tools may be called. |
+| D26 | **People's own tokens in DynamoDB, encrypted by the application** (AES-256-GCM, key in SSM) | One SSM parameter per person; Secrets Manager ($0.40 per secret per month); a KMS key ($1/month) | No new AWS permissions or cost, and no 4 KB limit. The owner, server and host are part of the encryption, so a record copied to another person does not decrypt. | An AWS administrator who can read SSM and DynamoDB can decrypt them. |
+| D27 | **OAuth is finished by an authenticated call, not by the callback page** | Exchange the code in the callback | Otherwise a victim who opens an attacker's sign-in link would connect their account to the attacker's identity. | The `/connect` tab must stay open during sign-in. |
+| D28 | **Cognito user accounts for people**, keys for scripts | Company login (SAML/OIDC) only; Auth0 or WorkOS | Free to 10,000 users a month, no IT approval needed, and a company login can be added to the same pool. | People have one more password, and leavers must be removed by hand. |
+| D29 | **The authorizer lets an invalid login token through without an identity, and the app answers 401** | Deny in the authorizer | API Gateway turns a denial into 403, but MCP clients renew an expired login only after 401. The app verifies the token itself, so nothing is trusted. | Such requests start the API Lambda; the stage throttle limits them. |
 
 ## 8. Security model
 
 | Threat | Control |
 |---|---|
+| One person reaching another's upstream account | Credential looked up only by the authenticated tenant + subject; no shared fallback; shared secret headers dropped; jobs visible only to their owner, not to admins. |
 | Stolen API key | Peppered HMAC hashes only; revocation and expiry; per-key rate limits; audit log with key id; keys never logged (redaction). |
 | Unauthorized tool use | Role/tenant allow/deny globs (deny wins), checked before search ranking and again at execute. |
 | Destructive action by a confused agent | `destructive` flag → role permission + explicit `confirm=true`. |
@@ -473,16 +480,21 @@ Settings are `MGW_*` environment variables (see `src/mcp_gateway/config.py` for 
 |---|---|---|
 | `MGW_BACKEND` | `local` | `local` (memory/filesystem or DynamoDB Local) or `aws`. |
 | `MGW_CONFIG_PATH` | `config/gateway.yaml` | Upstreams, roles, tenants, pricing, security switches. |
-| `MGW_AUTH_MODE` | `api_key` | `api_key`, `jwt`, `both`, `disabled` (local only). |
+| `MGW_AUTH_MODE` | `api_key` | `api_key`, `jwt`, `both`, `disabled` (local only). Terraform sets `both`: keys and logins. |
+| `MGW_USER_TOKEN_KEY_REF` | `env:MGW_USER_TOKEN_KEY` | Key that encrypts people's own tokens (32+ characters). Changing it makes everyone reconnect. |
+| `MGW_PUBLIC_URL` | local address | Where browsers reach the gateway; set by Terraform. |
+| `MGW_JWT_ISSUER`, `MGW_JWT_AUDIENCE` | – | Login issuer and accepted client ids (comma-separated); set by Terraform. |
+| `MGW_LOGIN_URL`, `MGW_LOGIN_WEB_CLIENT_ID` | – | Add "Sign in to the gateway" to `/connect`; set by Terraform. |
 | `MGW_EMBEDDER` | `hashing` | `bedrock` in AWS; `fastembed` optional. |
 | `MGW_VECTOR_STORE` | `memory` | `qdrant` to mirror the index to Qdrant. |
 | `MGW_SYNC_TIMEOUT_S` | `25` | Sync execute limit (API Gateway allows 30 s). |
 | `MGW_LAMBDA_JOB_MAX_S` | `600` | Jobs expected longer than this go to Fargate. |
 | `MGW_DEFAULT_MAX_RUNTIME_S` / `MGW_HARD_MAX_RUNTIME_S` | `3600` / `14400` | Job runtime default and ceiling. |
 | `MGW_RESPONSE_TOKEN_BUDGET` | `2000` | Default trim budget for results. |
+| `MGW_CODE_ENABLED` / `MGW_CODE_TIMEOUT_S` / `MGW_CODE_MAX_CALLS` / `MGW_CODE_MAX_STEPS` | `true` / `20` / `20` / `200000` | Limits for `action=code`. |
 | `MGW_TOKEN_COUNTER` | `estimate` | `anthropic` for exact tool-definition counts at sync. |
 
-Per-tool overrides in YAML: `expected_duration_s`, `max_runtime_s`, `idempotent`, `disabled`, `tags`.
+Per-tool overrides in YAML: `expected_duration_s`, `max_runtime_s`, `idempotent`, `disabled`, `tags`, `search_hints`.
 
 ## 10. Repository layout
 

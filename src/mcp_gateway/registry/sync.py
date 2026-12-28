@@ -52,6 +52,7 @@ def to_record(server: str, tool: types.Tool, cfg: GatewayConfig, previous: ToolR
         rec.expected_duration_s = override.expected_duration_s
         rec.max_runtime_s = override.max_runtime_s
         rec.disabled = override.disabled
+        rec.search_hints = override.search_hints
         if override.idempotent is not None:
             rec.idempotent = override.idempotent
     elif previous:
@@ -83,7 +84,8 @@ async def sync_registry(cfg: GatewayConfig, store: Store, upstreams: UpstreamMan
     for up in cfg.upstreams:
         if not up.enabled or (only and up.name not in only):
             # keep records of servers we did not sync this time
-            keep = [t for t in existing.values() if t.server == up.name and up.enabled]
+            keep = [t for t in existing.values()
+                    if t.server == up.name and up.enabled and (t.read_only or not up.read_only)]
             records.extend(keep)
             seen.update(t.id for t in keep)
             continue
@@ -92,11 +94,12 @@ async def sync_registry(cfg: GatewayConfig, store: Store, upstreams: UpstreamMan
         except Exception as e:  # noqa: BLE001 - one broken upstream must not break the registry
             failed_servers.add(up.name)
             report.servers[up.name] = {"ok": False, "error": str(e)[:300]}
-            keep = [t for t in existing.values() if t.server == up.name]
+            keep = [t for t in existing.values() if t.server == up.name and (t.read_only or not up.read_only)]
             records.extend(keep)
             seen.update(t.id for t in keep)
             continue
-        recs = [to_record(up.name, t, cfg, existing.get(f"{up.name}.{t.name}"), counter) for t in tools]
+        recs = [to_record(up.name, t, cfg, existing.get(f"{up.name}.{t.name}"), counter) for t in tools
+                if not up.read_only or (t.annotations and t.annotations.read_only_hint)]
         records.extend(recs)
         seen.update(r.id for r in recs)
         q = [r.id for r in recs if r.quarantined]

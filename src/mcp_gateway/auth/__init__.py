@@ -90,14 +90,19 @@ class ApiKeyAuth:
 class JwtAuth:
     """Verifies Cognito (or any OIDC) access tokens against the issuer's JWKS."""
 
-    def __init__(self, issuer: str, audience: str, tenant_claim: str, roles_claim: str) -> None:
+    def __init__(self, issuer: str, audience: str, tenant_claim: str, roles_claim: str, public_url: str = "") -> None:
         import jwt
 
         self.issuer = issuer.rstrip("/")
-        self.audience = audience
+        self.clients = {a.strip() for a in audience.split(",") if a.strip()}
+        if not self.clients:
+            raise ValueError("MGW_JWT_AUDIENCE is required: without it, a token issued for any other app would work")
+        base = public_url.rstrip("/")
+        self.resources = {base, f"{base}/", f"{base}/mcp"} if base else set()
         self.tenant_claim = tenant_claim
         self.roles_claim = roles_claim
-        self._jwks = jwt.PyJWKClient(f"{self.issuer}/.well-known/jwks.json", cache_keys=True, lifespan=3600)
+        self._jwks = jwt.PyJWKClient(f"{self.issuer}/.well-known/jwks.json", cache_keys=True, lifespan=3600,
+                                      timeout=5)
 
     def verify(self, token: str) -> Principal:
         import jwt
@@ -108,10 +113,17 @@ class JwtAuth:
                                                 options={"require": ["exp", "iss", "sub"], "verify_aud": False})
         except jwt.PyJWTError as e:
             raise AuthError(f"invalid token: {e}") from e
-        # Cognito access tokens carry client_id instead of aud; ID tokens carry aud.
-        aud = claims.get("aud") or claims.get("client_id")
-        if self.audience and aud != self.audience:
-            raise AuthError("token audience mismatch")
+        if claims.get("token_use", "access") != "access":
+            raise AuthError("send the access token, not the ID token")
+        aud = claims.get("aud") or []
+        auds = {aud} if isinstance(aud, str) else set(aud)
+        client = claims.get("client_id")
+        if client:  # Cognito: client_id names the app; aud is there only when the client asked for a resource
+            valid = client in self.clients and (not auds or bool(auds & (self.resources | self.clients)))
+        else:
+            valid = bool(auds & self.clients)
+        if not valid:
+            raise AuthError("this token was issued for another application")
         roles = claims.get(self.roles_claim) or []
         if isinstance(roles, str):
             roles = roles.split()
@@ -132,7 +144,12 @@ class Authenticator:
             self.api_keys = ApiKeyAuth(store, secrets_.resolve(settings.api_key_pepper_ref))
         if self.mode in ("jwt", "both") and settings.jwt_issuer:
             self.jwt = JwtAuth(settings.jwt_issuer, settings.jwt_audience, settings.jwt_tenant_claim,
-                               settings.jwt_roles_claim)
+                               settings.jwt_roles_claim, settings.public_url)
+
+    def is_login_token(self, headers: dict[str, str]) -> bool:
+        """A login token rather than an API key. Says nothing about whether it is valid."""
+        auth = headers.get("authorization", "")
+        return self.jwt is not None and auth.lower().startswith("bearer ey") and auth.count(".") == 2
 
     def authenticate(self, headers: dict[str, str], authorizer_ctx: dict[str, Any] | None = None) -> Principal:
         if self.mode == "disabled":

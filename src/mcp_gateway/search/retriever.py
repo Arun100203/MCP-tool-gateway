@@ -11,7 +11,7 @@ from collections import OrderedDict
 import numpy as np
 
 from mcp_gateway.logging import get_logger, log_event
-from mcp_gateway.search.embeddings import Embedder
+from mcp_gateway.search.embeddings import Embedder, expand_query
 from mcp_gateway.search.index import Hit, ToolIndex
 from mcp_gateway.storage.base import BlobStore, Store
 
@@ -97,6 +97,7 @@ class IndexManager:
 
     # ------------------------------------------------------------------ query
     def _embed_query(self, query: str) -> np.ndarray:
+        query = expand_query(query)
         key = hashlib.sha256(f"{self.embedder.id}|{query}".encode()).hexdigest()[:32]
         if key in self._qcache:
             self._qcache.move_to_end(key)

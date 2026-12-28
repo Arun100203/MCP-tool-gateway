@@ -43,6 +43,20 @@ output "sync_function_name" {
   value = aws_lambda_function.fn["sync"].function_name
 }
 
+output "connect_url" {
+  description = "Where people connect their own accounts"
+  value       = "${aws_apigatewayv2_api.http.api_endpoint}/connect"
+}
+
+output "user_pool_id" {
+  value = aws_cognito_user_pool.main.id
+}
+
+output "claude_login_command" {
+  description = "Each person runs this once, then signs in with /mcp"
+  value       = "claude mcp add --transport http --client-id ${aws_cognito_user_pool_client.login["mcp"].id} --callback-port ${var.login_callback_port} mcp-gateway ${aws_apigatewayv2_api.http.api_endpoint}/mcp"
+}
+
 output "ssm_prefix" {
   value = local.ssm_prefix
 }
@@ -57,6 +71,8 @@ output "cli_env" {
     MGW_SSM_PREFIX         = local.ssm_prefix
     MGW_API_KEY_PEPPER_REF = "ssm:${aws_ssm_parameter.pepper.name}"
     MGW_CONFIG_PATH        = "config/gateway.aws.yaml"
+    MGW_USER_TOKEN_KEY_REF = "ssm:${aws_ssm_parameter.user_token_key.name}"
+    MGW_EMBEDDER           = var.embedder # must match the live index, or `sync` would replace it with another model's
     AWS_REGION             = var.region
   }
 }

@@ -43,6 +43,11 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("search", re.compile(r"\b(find|search|look ?up|look for|where (is|are)|grep)\b")),
     ("list", re.compile(r"\b(list|all|which|any|what .* (are|exist|do i have)|show me (all|the) \w+s\b|"
                         r"recent|latest)\b")),
+    # "show open PRs", "show the last 5 commits": a plural asks for a list, unless one item is named ("of PR 42").
+    ("list", re.compile(r"^(?!.*(#|\b(pr|issue|number|request|commit)s? )\d)"
+                        r"(show|see|view|get|give|display)( me)?( (all|the|my|our|open|closed|last|current|\d+))* "
+                        r"(?!(status|details|contents|comments|notes|access)\b)([a-z]+ )?"
+                        r"(?!(status|details|contents|comments|notes|access)\b)[a-z]+s\b(?! of\b)")),
     ("get", re.compile(r"\b(show|get|read|view|open|details?|status of|what is|why did|who is|inspect)\b")),
 ]
 

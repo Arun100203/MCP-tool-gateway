@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
@@ -39,6 +41,15 @@ _SYNONYMS: dict[str, str] = {
     "repo": "repository", "repos": "repository", "code": "source",
     "report": "export", "csv": "export", "download": "export",
 }
+
+
+_ABBREVIATIONS = {"pr": "pull request", "prs": "pull requests", "repo": "repository", "repos": "repositories"}
+_ABBR = re.compile(r"\b(" + "|".join(_ABBREVIATIONS) + r")\b", re.I)
+
+
+def expand_query(query: str) -> str:
+    """Spell out abbreviations before embedding: the model places a bare "PRs" far from "pull requests"."""
+    return _ABBR.sub(lambda m: _ABBREVIATIONS[m.group(1).lower()], query)
 
 
 def _stem(w: str) -> str:
@@ -120,6 +131,8 @@ class HashingEmbedder:
 class BedrockTitanEmbedder:
     """Amazon Titan Text Embeddings v2. Dimensions 256, 512 or 1024; vectors come back normalized."""
 
+    THROTTLE_WAIT_S = 180  # must stay below the sync Lambda's 300 s timeout
+
     def __init__(self, region: str, model_id: str = "amazon.titan-embed-text-v2:0", dim: int = 512,
                  max_workers: int = 8, cache_size: int = 2048) -> None:
         import boto3
@@ -161,8 +174,22 @@ class BedrockTitanEmbedder:
     def embed(self, texts: list[str]) -> np.ndarray:
         if not texts:
             return np.zeros((0, self._dim), dtype=np.float32)
-        vecs = list(self._pool.map(self._one, texts))
+        # One text is a search query: fail fast and let the caller fall back. Several are a registry sync: wait.
+        vecs = [self._one(texts[0])] if len(texts) == 1 else list(self._pool.map(self._one_patient, texts))
         return _normalize(np.vstack(vecs))
+
+    def _one_patient(self, text: str) -> np.ndarray:
+        """New AWS accounts allow only about 60 embeddings a minute, so a sync must wait out throttling."""
+        from botocore.exceptions import ClientError
+
+        give_up = time.monotonic() + self.THROTTLE_WAIT_S
+        while True:
+            try:
+                return self._one(text)
+            except ClientError as e:
+                if e.response["Error"]["Code"] != "ThrottlingException" or time.monotonic() > give_up:
+                    raise
+                time.sleep(random.uniform(2, 6))
 
 
 class FastEmbedEmbedder:

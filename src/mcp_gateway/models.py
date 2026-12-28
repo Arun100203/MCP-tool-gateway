@@ -28,6 +28,7 @@ class ToolRecord(BaseModel):
     destructive: bool = False
     idempotent: bool = False
     tags: list[str] = Field(default_factory=list)
+    search_hints: str = ""  # from the gateway config: indexed for search, never shown to the agent
     schema_hash: str = ""
     approved_hash: str = ""  # hash an admin (or first sync) approved; differs => schema drift
     quarantined: bool = False
@@ -146,6 +147,7 @@ class Job(BaseModel):
     error: ErrorInfo | None = None
     attempt: int = 0
     read_only: bool = False
+    user_scoped: bool = False  # ran with the submitter's own credential: only the submitter may see it
 
     def public(self) -> dict[str, Any]:
         """What the agent sees from `job status` (kept tiny on purpose)."""

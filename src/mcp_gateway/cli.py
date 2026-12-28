@@ -40,6 +40,7 @@ async def _ensure_index(c: Any) -> None:
 def cmd_serve(a: argparse.Namespace) -> None:
     from mcp_gateway.entrypoints.local import serve
 
+    os.environ.setdefault("MGW_PUBLIC_URL", f"http://127.0.0.1:{a.port}")
     serve(a.host, a.port)
 
 
@@ -64,6 +65,12 @@ def cmd_keys(a: argparse.Namespace) -> None:
         _print([r.model_dump(exclude={"key_hash"}) for r in c.store.list_keys(a.tenant)])
     elif a.keys_cmd == "revoke":
         _print({"revoked": c.auth.api_keys.revoke(a.key_id)})
+
+
+def cmd_connections(a: argparse.Namespace) -> None:
+    from mcp_gateway.auth.connections import User
+
+    _print({"disconnected": _container().connections.disconnect_all(User(a.tenant, a.subject))})
 
 
 def cmd_tools(a: argparse.Namespace) -> None:
@@ -149,6 +156,13 @@ def build_parser() -> argparse.ArgumentParser:
     k = ks.add_parser("revoke")
     k.add_argument("key_id")
     s.set_defaults(fn=cmd_keys)
+
+    s = sub.add_parser("connections", help="people's own upstream accounts")
+    cs = s.add_subparsers(dest="connections_cmd", required=True)
+    k = cs.add_parser("remove", help="delete every stored credential of one person (offboarding)")
+    k.add_argument("--tenant", default="default")
+    k.add_argument("--subject", required=True)
+    s.set_defaults(fn=cmd_connections)
 
     s = sub.add_parser("tools", help="inspect the registry")
     ts = s.add_subparsers(dest="tools_cmd", required=True)

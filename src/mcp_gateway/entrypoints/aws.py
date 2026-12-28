@@ -128,6 +128,10 @@ def authorizer_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         p = _get_authenticator().authenticate(headers)
     except GatewayError as e:
         log_event(log, "authorizer denied", reason=e.message)
+        if _get_authenticator().is_login_token(headers):
+            # A denial here becomes a 403, and clients renew an expired login only after a 401. Let the request through
+            # without an identity: the app then checks the token itself and answers 401.
+            return {"isAuthorized": True, "context": {}}
         return {"isAuthorized": False}
     return {"isAuthorized": True, "context": {"subject": p.subject, "tenant": p.tenant, "roles": ",".join(p.roles),
                                               "key_id": p.key_id or ""}}

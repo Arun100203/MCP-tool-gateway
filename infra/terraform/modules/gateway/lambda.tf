@@ -15,6 +15,13 @@ locals {
     MGW_ECS_SECURITY_GROUPS   = aws_security_group.job.id
     MGW_SSM_PREFIX            = local.ssm_prefix
     MGW_API_KEY_PEPPER_REF    = "ssm:${aws_ssm_parameter.pepper.name}"
+    MGW_USER_TOKEN_KEY_REF    = "ssm:${aws_ssm_parameter.user_token_key.name}"
+    MGW_PUBLIC_URL            = aws_apigatewayv2_api.http.api_endpoint
+    MGW_AUTH_MODE             = "both" # gateway keys and Cognito logins
+    MGW_JWT_ISSUER            = "https://${aws_cognito_user_pool.main.endpoint}"
+    MGW_JWT_AUDIENCE          = join(",", [for c in aws_cognito_user_pool_client.login : c.id])
+    MGW_LOGIN_URL             = "https://${aws_cognito_user_pool_domain.main.domain}.auth.${data.aws_region.current.region}.amazoncognito.com"
+    MGW_LOGIN_WEB_CLIENT_ID   = aws_cognito_user_pool_client.login["web"].id
     MGW_EMBEDDER              = var.embedder
     MGW_EMF_ENABLED           = "true"
     MGW_RESULT_RETENTION_DAYS = tostring(var.result_retention_days)

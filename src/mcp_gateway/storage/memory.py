@@ -21,6 +21,7 @@ class MemoryStore:
         self._jobs: dict[str, Job] = {}
         self._idem: dict[str, tuple[str, float]] = {}
         self._keys: dict[str, ApiKeyRecord] = {}
+        self._creds: dict[tuple[str, str], str] = {}
         self._usage: dict[tuple[str, str], dict[str, int]] = defaultdict(dict)
         self._cache: dict[str, tuple[str, float]] = {}
         self._windows: dict[str, tuple[int, float]] = {}
@@ -101,6 +102,26 @@ class MemoryStore:
         with self._lock:
             return [r.model_copy() for r in self._keys.values() if tenant is None or r.tenant == tenant]
 
+    # People's own upstream credentials (already encrypted)
+    def get_credential(self, owner: str, server: str) -> str | None:
+        with self._lock:
+            return self._creds.get((owner, server))
+
+    def put_credential(self, owner: str, server: str, blob: str, replaces: str | None = None) -> bool:
+        with self._lock:
+            if replaces is not None and self._creds.get((owner, server)) != replaces:
+                return False
+            self._creds[(owner, server)] = blob
+            return True
+
+    def delete_credential(self, owner: str, server: str) -> bool:
+        with self._lock:
+            return self._creds.pop((owner, server), None) is not None
+
+    def list_credentials(self, owner: str) -> list[str]:
+        with self._lock:
+            return sorted(s for o, s in self._creds if o == owner)
+
     # Usage
     def add_usage(self, tenant: str, day: str, counters: dict[str, int]) -> None:
         with self._lock:
@@ -126,6 +147,12 @@ class MemoryStore:
                 self._cache.pop(key, None)
                 return None
             return v[0]
+
+    def cache_pop(self, key: str) -> str | None:
+        with self._lock:
+            value = self.cache_get(key)
+            self._cache.pop(key, None)
+            return value
 
     def cache_put(self, key: str, value: str, ttl_s: int) -> None:
         with self._lock:

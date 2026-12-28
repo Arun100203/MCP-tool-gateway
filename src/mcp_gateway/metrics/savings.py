@@ -5,6 +5,7 @@ gateway. The estimate is conservative:
 
 * execute:     direct  = definitions of every tool the caller can see + the full upstream result
                gateway = the gateway tool definition + the (trimmed) result actually returned
+* code:        direct  = all definitions + every result the script read;  gateway = definition + what it printed
 * job submit:  direct  = all definitions;  gateway = definition + the small job handle
 * job result:  direct  = the full result;  gateway = definition + the (trimmed) result
 * search / describe / job status / cancel: pure discovery overhead -> direct = 0, gateway = definition + response
@@ -51,7 +52,7 @@ class SavingsMeter:
     def record_call(self, tenant: str, kind: str, *, baseline_defs: int, gateway_def: int, response_tokens: int,
                     original_result_tokens: int = 0, error: bool = False) -> dict[str, int]:
         result = max(original_result_tokens, response_tokens)
-        if kind == "execute":  # direct exposure: all definitions + the full result in one turn
+        if kind in ("execute", "code"):  # direct exposure: all definitions + the full result in one turn
             direct, direct_defs, direct_result = baseline_defs + result, baseline_defs, result
         elif kind == "job_submit":  # the result arrives later via job_result
             direct, direct_defs, direct_result = baseline_defs, baseline_defs, 0

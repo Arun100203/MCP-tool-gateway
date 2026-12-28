@@ -61,6 +61,10 @@ class ConfirmationRequiredError(GatewayError):
     code = "confirmation_required"
 
 
+class ConnectRequiredError(GatewayError):
+    code = "connect_required"
+
+
 class QuarantinedError(GatewayError):
     code = "tool_quarantined"
 

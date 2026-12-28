@@ -47,6 +47,10 @@ async def main(url: str) -> None:
             print("search:        ", [r["tool"] for r in found["results"]])
 
             schema = await gw(action="describe", tools=["devtools.list_workflow_runs"])
+            code = await gw(action="code", code="t = call('data.list_tables', {})['tables']\n"
+                                                "print([x['name'] for x in t if x['rows'] > 1000000])")
+            print("code:          ", code["structured"], code["meta"]["calls"])
+
             print("describe:      ", list(schema["tools"][0]["input_schema"]["properties"]))
 
             run = await gw(action="execute", tool="devtools.list_workflow_runs",

@@ -6,8 +6,8 @@
 ## 1. In one paragraph
 
 Agents stop paying for tools they do not use. Instead of loading every tool definition from every MCP server
-into every model request, they carry a single ~465-token tool and pull in only the two or three tools a task
-needs. On the sample 47-tool catalog this cut model input tokens by 60% and cost by 53% (77% with prompt
+into every model request, they carry a single ~568-token tool and pull in only the two or three tools a task
+needs. On the sample 47-tool catalog this cut model input tokens by 57% and cost by 51% (76% with prompt
 caching), and the saving grows linearly with the catalog: at 500 tools it is ~66,000 tokens per request. The
 gateway itself costs almost nothing to run: it scales to zero, has no servers or databases to keep warm, and is
 capped by a $5 budget alarm.
@@ -18,10 +18,11 @@ capped by a $5 budget alarm.
 
 | Source | Mechanism | Typical effect |
 |---|---|---|
-| Tool definitions | One constant gateway definition instead of N upstream definitions on every turn | 6,300 → 465 tokens per turn at 47 tools; 66,800 → 465 at 500 tools |
+| Tool definitions | One constant gateway definition instead of N upstream definitions on every turn | 6,300 → 568 tokens per turn at 47 tools; 66,800 → 568 at 500 tools |
 | Discovery | Search returns compact cards (id, one-line description, flags), not schemas | A few hundred tokens per search |
 | Schemas on demand | Only the chosen tool's schema, compacted (`$schema`, titles, examples removed; optional `T \| null` parameters shown as `T`) | 6% smaller on the sample's already-clean schemas; more for generators that emit titles and `$schema` |
 | Result trimming | JSON-aware trimming to a budget (default 2,000 tokens) with "N more items" markers | Large query results: thousands of tokens → ≤ 2,000 |
+| Code action | A sandboxed script filters or joins results; only its output reaches the model | 3,770 → 109 tokens in a real six-call GitHub example |
 | Long jobs | Job handles and short status payloads instead of keeping huge results in context | Result fetched once, trimmed, only when needed |
 | Visibility | Callers never see tools their role cannot use | Fewer, more relevant candidates |
 
@@ -33,11 +34,11 @@ xychart-beta
     x-axis "Tools available" [10, 50, 100, 250, 500, 1000]
     y-axis "Tokens" 0 --> 140000
     bar [1335, 6677, 13355, 33388, 66776, 133553]
-    line [465, 465, 465, 465, 465, 465]
+    line [568, 568, 568, 568, 568, 568]
 ```
 
 Bars: direct exposure (grows with every tool added). Line: the gateway (constant).
-At Claude Opus 5.5 input prices ($4/MTok) that is **$0.27 saved per request at 500 tools** before any
+At Claude Opus 5.5 input prices ($4/MTok) that is **$0.26 saved per request at 500 tools** before any
 conversation history. Agent loops send this on every turn, so a 10-turn task saves ~10× that.
 
 ### 2.3 Benchmark on the sample catalog (8 tasks)
@@ -46,8 +47,8 @@ conversation history. Agent loops send this on every turn, so a 10-turn task sav
 |---|---|---|
 | Direct exposure | $0.677 | — |
 | Direct + prompt caching | $0.363 | 46% |
-| Gateway | $0.316 | 53% |
-| Gateway + prompt caching | $0.157 | 77% |
+| Gateway | $0.332 | 51% |
+| Gateway + prompt caching | $0.163 | 76% |
 
 The gateway beats direct exposure **even when the direct setup uses prompt caching**, and the two techniques
 combine. Caching makes repeated definitions cheaper; the gateway removes them.
@@ -110,7 +111,7 @@ call at typical catalog sizes, so the gateway pays for itself on the first reque
 
 * **Same code locally and in AWS**: `make dev` runs the identical app with in-memory storage and in-process
   sample servers; DynamoDB Local via `make compose`.
-* **Fast, free, deterministic tests**: 71 tests (unit, moto-backed AWS adapters, real MCP client over HTTP,
+* **Fast, free, deterministic tests**: 222 tests (unit, moto-backed AWS adapters, real MCP client over HTTP,
   Lambda handler) in about 5 seconds; no cloud account needed.
 * **Built-in evidence**: `mcp-gateway eval` and `mcp-gateway bench` produce JSON + HTML reports for reviews and
   cost discussions; the LLM benchmark measures billed usage with real Claude runs on demand.

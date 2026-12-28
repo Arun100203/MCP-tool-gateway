@@ -55,7 +55,7 @@ prints the event (`job.succeeded`, `job.failed`, `job.cancelled`, …) and `sign
 ## 2. Automated tests
 
 ```bash
-make test                                       # all tests, ~5 s, no network, no AWS
+make test                                       # all tests, ~8 s, no network, no AWS
 .venv/bin/pytest -q tests/test_gateway.py       # one file
 .venv/bin/pytest -q -k "long_running or cancel" # by name
 .venv/bin/pytest -q -x --lf                     # stop at first failure, rerun last failures
@@ -69,6 +69,10 @@ make test                                       # all tests, ~5 s, no network, n
 | `tests/test_search.py` | Hybrid ranking, permission filtering before ranking, index serialization and embedding reuse, query splitting, schema compaction. |
 | `tests/test_security.py` | API key lifecycle and expiry, policy (deny wins, tenant scope), rate limits, tool-poisoning quarantine, schema-drift quarantine and approval, webhook signatures, callback URL/SSRF checks, log redaction. |
 | `tests/test_gateway.py` | Full gateway over the in-process sample servers: search → describe → execute, validation, permissions, destructive confirmation, long jobs and idempotency, cancel, sync timeout → learned async, sweeper, Fargate routing (fake launcher, SQS redelivery), normalizer and trimming, multi-intent `top_k`. |
+| `tests/test_sandbox.py` | Code sandbox: useful scripts, about 55 blocked constructs, resource attacks with time and memory limits. |
+| `tests/test_code_action.py` | `action=code` through the gateway: savings, parallel calls, read-only rule, roles, quarantine, rate limit, timeout; search hints. |
+| `tests/test_connections.py` | Personal connections with two people, a fake server and a fake OAuth provider (`tests/fake_company.py`): separation, encryption, refresh, private jobs, sign-in attacks. |
+| `tests/test_login.py` | Sign-in through a fake Cognito (`tests/fake_login.py`) with a real MCP client; forged, expired and foreign tokens. |
 | `tests/test_http.py` | Real MCP client over Streamable HTTP against a uvicorn server: one tool exposed, API keys, 401/403, savings endpoint; Lambda handler over repeated API Gateway events. |
 | `tests/test_aws.py` | DynamoDB/S3/SQS/SNS adapters against moto; worker partial-batch failures; authorizer handler. |
 | `tests/test_eval.py` | Stemmer, action intent, retrieval scoring, prompt-cache cost math, simulated benchmark, real-Claude benchmark loop with a scripted fake client. |
@@ -117,7 +121,7 @@ Reports go to `eval/reports/`: `retrieval.json` (metrics and every miss), `bench
 
 * **Improve search:** add labelled queries to `eval/datasets/queries.jsonl`
   (`{"query": "...", "expected": ["server.tool"]}`), run `make eval`, look at `misses`, then change tool
-  descriptions or the ranker (`search/index.py` weights, `search/intent.py`, synonyms in `search/embeddings.py`).
+  descriptions, `search_hints` in the gateway config, or the ranker (`search/index.py` weights, `search/intent.py`, synonyms in `search/embeddings.py`).
   Keep some queries you never tune on, so the numbers stay honest.
 * **Add benchmark tasks:** `eval/datasets/tasks.jsonl` lists, per task, the steps (`query`, `tool`, `arguments`).
 * **Real Claude runs (costs money):** sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`), then

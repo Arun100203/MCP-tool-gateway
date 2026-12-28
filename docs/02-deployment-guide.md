@@ -148,6 +148,7 @@ upstreams:
     url: https://mcp.internal.example.com/mcp
     tools:
       export_report: {expected_duration_s: 1200, max_runtime_s: 7200}   # route straight to a job
+      run_query: {search_hints: "SQL, look up rows, count records"}      # everyday words; only search sees them
 ```
 
 Store upstream credentials in SSM under the environment prefix (the Lambda roles can read `/mcp-gateway/<env>/*`):
@@ -156,9 +157,63 @@ Store upstream credentials in SSM under the environment prefix (the Lambda roles
 aws ssm put-parameter --type SecureString --name /mcp-gateway/dev/upstreams/github-token --value "Bearer ghp_…"
 ```
 
+`read_only: true` on an upstream registers only the tools that server marks read-only. `config/gateway.aws.yaml` has
+Atlassian, Datadog, Postman and six Google Workspace entries with `enabled: false`; they have not been tested with
+real accounts.
+
+### 6.1 Each person's own account (`user_auth`)
+
+With `user_auth` on an upstream, every call uses the caller's own credential. People open `<gateway URL>/connect`, enter
+their gateway key, and paste a token or sign in. Until then, calls to that server fail with `connect_required`.
+
+1. Give each person their own key: `mcp-gateway keys create --subject <person> --roles engineer`.
+2. Set `enabled: true` for the server and allow `"<name>.*"` for a role.
+3. Atlassian, Datadog, Postman: store a low-permission service token in the SSM parameter named in `headers`. It is
+   used only to list the tools.
+4. Google: create a **Web application** OAuth client in Google Cloud, enable the MCP services you need, tick "Use this
+   client for an AI-powered agent", and add the redirect URI `<gateway URL>/oauth/callback`. Store the client id and
+   secret in the two SSM parameters named in the config. If `drive.read_file_content` is quarantined after the sync,
+   read its description and run `mcp-gateway tools approve drive.read_file_content`.
+5. When someone leaves: revoke their key, then `mcp-gateway connections remove --subject <person>`.
+
 Also set roles, tenants (`webhook_domains` = hosts allowed to receive job webhooks) and `pricing_model`.
 stdio-only servers cannot run inside Lambda: run them behind an HTTP wrapper (e.g. a small container) and use
 `transport: http`.
+
+### 6.2 Sign in with Cognito instead of a gateway key
+
+Terraform creates a Cognito user pool. Only an administrator can add people. Keys keep working, for scripts.
+
+Add a person (Cognito emails them a temporary password):
+
+```bash
+aws cognito-idp admin-create-user --user-pool-id <user_pool_id> --username <email> --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
+```
+
+Give them a role. The group name is the role name; everyone also gets the `default` role:
+
+```bash
+aws cognito-idp admin-add-user-to-group --user-pool-id <user_pool_id> --username <email> --group-name engineer
+```
+
+Each person runs the command in the Terraform output `claude_login_command`, then signs in with `/mcp` in Claude Code.
+On `/connect` they choose **Sign in to the gateway**.
+
+When someone leaves, do all three. The gateway checks tokens without calling Cognito, so a login already in use works
+for up to 65 more minutes:
+
+```bash
+aws cognito-idp admin-disable-user --user-pool-id <user_pool_id> --username <email>
+```
+```bash
+aws cognito-idp admin-user-global-sign-out --user-pool-id <user_pool_id> --username <email>
+```
+```bash
+mcp-gateway connections remove --subject <their "sub" value, from admin-get-user>
+```
+
+`login_mfa = "ON"` makes an authenticator-app code compulsory. To use a company login later, add it to the pool as an
+identity provider; the gateway does not change, but people get a new identity and connect their accounts again.
 
 ## 7. First deployment
 
@@ -174,7 +229,7 @@ make deploy ENV=dev            # build + push + terraform apply + sync + smoke t
 terraform -chdir=infra/terraform/envs/dev output
 ```
 
-Outputs: `mcp_url`, `health_url`, `savings_url`, `sync_function_name`, `cli_env`.
+Outputs: `mcp_url`, `connect_url`, `user_pool_id`, `claude_login_command`, `health_url`, `savings_url`, `sync_function_name`, `cli_env`.
 
 After the first apply:
 

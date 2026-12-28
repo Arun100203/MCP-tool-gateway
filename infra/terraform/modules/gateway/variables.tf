@@ -142,3 +142,15 @@ variable "extra_env" {
   default     = {}
   description = "Additional MGW_* settings for every function and the job runner."
 }
+
+variable "login_mfa" {
+  type        = string
+  description = "Authenticator-app code at sign-in: OFF, OPTIONAL (each person chooses) or ON (required)."
+  default     = "OPTIONAL"
+}
+
+variable "login_callback_port" {
+  type        = number
+  description = "Local port Claude Code listens on during sign-in."
+  default     = 8765
+}

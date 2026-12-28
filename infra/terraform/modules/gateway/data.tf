@@ -1,3 +1,5 @@
+data "aws_region" "current" {}
+
 # State: DynamoDB (registry, jobs, keys, usage, cache), S3 (search index, job results), SSM (secrets).
 
 data "aws_caller_identity" "me" {}
@@ -108,6 +110,19 @@ resource "aws_ssm_parameter" "pepper" {
   name  = "${local.ssm_prefix}/api-key-pepper"
   type  = "SecureString"
   value = random_password.pepper.result
+  lifecycle { ignore_changes = [value] }
+}
+
+# Encrypts people's own upstream tokens in DynamoDB. Changing it makes everyone connect their accounts again.
+resource "random_password" "user_token_key" {
+  length  = 48
+  special = false
+}
+
+resource "aws_ssm_parameter" "user_token_key" {
+  name  = "${local.ssm_prefix}/user-token-key"
+  type  = "SecureString"
+  value = random_password.user_token_key.result
   lifecycle { ignore_changes = [value] }
 }
 

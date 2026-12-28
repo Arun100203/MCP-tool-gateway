@@ -1,0 +1,44 @@
+{"query": "who committed most recently to this repo", "expected": ["github.list_commits"]}
+{"query": "git log for the develop branch", "expected": ["github.list_commits"]}
+{"query": "explain what commit 9f2c1ab did", "expected": ["github.get_commit"]}
+{"query": "how many lines were added in that commit", "expected": ["github.get_commit"]}
+{"query": "look for commits with the word hotfix", "expected": ["github.search_commits"]}
+{"query": "when was the retry logic commit made, search by message", "expected": ["github.search_commits"]}
+{"query": "open the Dockerfile and show its content", "expected": ["github.get_file_contents"]}
+{"query": "view package.json from the web repo", "expected": ["github.get_file_contents"]}
+{"query": "search the source for usages of a function named parse_date", "expected": ["github.search_code"]}
+{"query": "grep for TODO comments across the code", "expected": ["github.search_code"]}
+{"query": "names of all branches", "expected": ["github.list_branches"]}
+{"query": "how many branches does the project have", "expected": ["github.list_branches"]}
+{"query": "any PRs open right now?", "expected": ["github.list_pull_requests"]}
+{"query": "give me the pull requests of this repository", "expected": ["github.list_pull_requests"]}
+{"query": "look up merged PRs by bob from last month", "expected": ["github.search_pull_requests"]}
+{"query": "search PRs with the word migration in the title", "expected": ["github.search_pull_requests"]}
+{"query": "is PR 88 approved", "expected": ["github.pull_request_read"]}
+{"query": "summarise pull request 23", "expected": ["github.pull_request_read"]}
+{"query": "diff of PR 9", "expected": ["github.pull_request_read"]}
+{"query": "what problems are currently reported in this repository", "expected": ["github.list_issues"]}
+{"query": "all issues labelled bug", "expected": ["github.list_issues", "github.search_issues"]}
+{"query": "search issues containing the words memory leak", "expected": ["github.search_issues"]}
+{"query": "which issues are assigned to me", "expected": ["github.search_issues", "github.list_issues"]}
+{"query": "tell me about issue number 45", "expected": ["github.issue_read"]}
+{"query": "what did people say on issue 77", "expected": ["github.issue_read"]}
+{"query": "which version should I install, the most recent release", "expected": ["github.get_latest_release"]}
+{"query": "current release of this library", "expected": ["github.get_latest_release"]}
+{"query": "every version we have published", "expected": ["github.list_releases"]}
+{"query": "past releases", "expected": ["github.list_releases"]}
+{"query": "what was in release v3.1", "expected": ["github.get_release_by_tag"]}
+{"query": "open the v0.9.0 release page", "expected": ["github.get_release_by_tag"]}
+{"query": "show me the tags", "expected": ["github.list_tags"]}
+{"query": "names of git tags in the project", "expected": ["github.list_tags"]}
+{"query": "info about tag v5.2", "expected": ["github.get_tag"]}
+{"query": "who created the tag v2.1.0", "expected": ["github.get_tag"]}
+{"query": "list the people with write access", "expected": ["github.list_repository_collaborators"]}
+{"query": "who are the maintainers I can ask for review", "expected": ["github.list_repository_collaborators"]}
+{"query": "search GitHub for terraform module projects", "expected": ["github.search_repositories"]}
+{"query": "find a repo called dotfiles", "expected": ["github.search_repositories"]}
+{"query": "does the label needs-triage exist", "expected": ["github.get_label"]}
+{"query": "describe the enhancement label", "expected": ["github.get_label"]}
+{"query": "kinds of issues we can create in this org", "expected": ["github.list_issue_types"]}
+{"query": "available issue types", "expected": ["github.list_issue_types"]}
+{"query": "which extra fields do our issues have, like priority", "expected": ["github.list_issue_fields"]}

@@ -17,6 +17,7 @@ from typing import Any
 
 import anyio
 
+from mcp_gateway.auth.connections import User
 from mcp_gateway.config import GatewayConfig, Settings
 from mcp_gateway.errors import ConflictError, GatewayError, NotFoundError, UpstreamTimeoutError
 from mcp_gateway.execution.normalizer import fit_to_budget, normalize
@@ -86,16 +87,21 @@ class JobService:
             tenant = self.config.tenant(p.tenant)
             validate_callback_url(callback_url, tenant.webhook_domains, self.config.security.allow_http_webhooks)
         max_rt = min(tool.max_runtime_s or self.s.default_max_runtime_s, self.s.hard_max_runtime_s)
+        upstream = self.config.upstream(tool.server)
+        personal = bool(upstream and upstream.user_auth)
+        if personal and self.upstreams.connections:
+            self.upstreams.connections.ensure(tool.server, User.of(p))
         job = Job(tenant=p.tenant, subject=p.subject, tool_id=tool.id, arguments=arguments,
                   idempotency_key=idempotency_key, callback_url=callback_url, max_runtime_s=max_rt,
                   eta_s=expected_duration(tool, self.store.get_durations(tool.id)),
-                  read_only=tool.read_only or tool.idempotent)
+                  read_only=tool.read_only or tool.idempotent, user_scoped=personal)
         if idempotency_key:
-            existing = self.store.claim_idempotency(p.tenant, idempotency_key, job.job_id, IDEMPOTENCY_TTL_S)
+            claim = json.dumps([p.subject, idempotency_key]) if personal else idempotency_key
+            existing = self.store.claim_idempotency(p.tenant, claim, job.job_id, IDEMPOTENCY_TTL_S)
             if existing:
                 found = self.store.get_job(existing)
                 if found:
-                    return found, False
+                    return self.get(p, found.job_id), False  # applies the ownership check
         self.store.create_job(job)
         try:
             self.dispatcher.dispatch(job.job_id)
@@ -108,6 +114,8 @@ class JobService:
         job = self.store.get_job(job_id)
         if job is None or (job.tenant != p.tenant and not p.is_admin):
             raise NotFoundError(f"job {job_id} not found")
+        if job.user_scoped and (job.tenant, job.subject) != (p.tenant, p.subject):
+            raise NotFoundError(f"job {job_id} not found")  # personal data: not even for colleagues or admins
         return job
 
     def cancel(self, p: Principal, job_id: str) -> Job:
@@ -211,7 +219,8 @@ class JobService:
             async with anyio.create_task_group() as tg:
                 tg.start_soon(heartbeat, tg.cancel_scope)
                 outcome["result"] = await self.upstreams.call_tool(server, tool_name, job.arguments, timeout_s=limit,
-                                                                   retry_safe=job.read_only, progress=on_progress)
+                                                                   retry_safe=job.read_only, progress=on_progress,
+                                                                   user=User(job.tenant, job.subject))
                 tg.cancel_scope.cancel()
         except UpstreamTimeoutError:
             self.store.record_duration(job.tool_id, limit)

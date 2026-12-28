@@ -100,3 +100,30 @@ def test_authorizer_handler(monkeypatch, container):
     assert ok["isAuthorized"] and ok["context"]["tenant"] == "acme"
     assert aws.authorizer_handler({"headers": {}}, None) == {"isAuthorized": False}
     os.environ.pop("X", None)
+
+
+def test_bulk_embedding_waits_out_throttling_but_a_query_fails_fast(monkeypatch):
+    import io
+    import json
+
+    import pytest
+    from botocore.exceptions import ClientError
+
+    from mcp_gateway.search import embeddings
+
+    monkeypatch.setattr(embeddings.time, "sleep", lambda s: None)
+    emb = embeddings.BedrockTitanEmbedder("us-east-1", dim=256)
+    calls = []
+
+    class Client:
+        def invoke_model(self, **kw):
+            calls.append(kw)
+            if len(calls) <= 3:
+                raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow down"}}, "InvokeModel")
+            return {"body": io.BytesIO(json.dumps({"embedding": [1.0] + [0.0] * 255}).encode())}
+
+    emb._client = Client()
+    with pytest.raises(ClientError):
+        emb.embed(["one query"])
+    assert len(calls) == 1
+    assert emb.embed(["a", "b", "c"]).shape == (3, 256)

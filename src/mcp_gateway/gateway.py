@@ -3,6 +3,7 @@
     search   -> permission-filtered hybrid semantic search over the registry, returns compact tool cards
     describe -> compact input schemas for 1-3 chosen tools
     execute  -> validate, route sync or async, call the upstream through one gateway, normalize, trim
+    code     -> run a small sandboxed script that calls read-only tools; only what it prints is returned
     job      -> status | result | cancel for long-running tools
 """
 
@@ -13,6 +14,7 @@ import time
 from typing import Any
 
 from mcp_gateway.auth import Policy, RateLimiter
+from mcp_gateway.auth.connections import User
 from mcp_gateway.config import GatewayConfig, Settings
 from mcp_gateway.errors import (
     ConfirmationRequiredError,
@@ -24,6 +26,7 @@ from mcp_gateway.errors import (
     UpstreamTimeoutError,
 )
 from mcp_gateway.execution import fit_to_budget, normalize, validate_arguments
+from mcp_gateway.execution.code import run_code
 from mcp_gateway.jobs.service import JobService, expected_duration
 from mcp_gateway.logging import audit
 from mcp_gateway.metrics.savings import SavingsMeter
@@ -109,10 +112,12 @@ class GatewayService:
                 payload = self.describe(p, req.get("tools") or ([req["tool"]] if req.get("tool") else []))
             elif action == "execute":
                 payload, original, kind = await self.execute(p, req)
+            elif action == "code":
+                payload, original = await self.code(p, req)
             elif action == "job":
                 payload, original, kind = self.job(p, req)
             else:
-                raise InvalidArgumentsError("action must be one of: search, describe, execute, job")
+                raise InvalidArgumentsError("action must be one of: search, describe, execute, code, job")
             is_error = payload.get("ok") is False
         except GatewayError as e:
             payload, is_error = {"ok": False, "error": e.info().model_dump()}, True
@@ -219,7 +224,7 @@ class GatewayService:
         started = time.time()
         try:
             raw = await self.upstreams.call_tool(server, name, args, timeout_s=self.s.sync_timeout_s,
-                                                 retry_safe=tool.read_only or tool.idempotent)
+                                                 retry_safe=tool.read_only or tool.idempotent, user=User.of(p))
         except UpstreamTimeoutError:
             self.store.record_duration(tool_id, self.s.sync_timeout_s * 1.5)  # learn: next call goes async
             if tool.read_only or tool.idempotent:
@@ -236,6 +241,46 @@ class GatewayService:
         res.meta["latency_ms"] = int(duration * 1000)
         trimmed, original = fit_to_budget(res, self.counter, int(req.get("max_tokens") or self.s.response_token_budget))
         return trimmed.to_agent(), original, "execute"
+
+    async def code(self, p: Principal, req: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """Returns (payload, tokens the model would have read had it made the script's calls itself)."""
+        if not self.s.code_enabled:
+            raise ForbiddenError("action=code is disabled on this gateway")
+        code = str(req.get("code") or "")
+        if not code.strip():
+            raise InvalidArgumentsError("code needs 'code': a short Python script")
+        used: dict[str, int] = {}
+        seen_tokens = 0
+
+        async def call_tool(tool_id: str, args: dict[str, Any], left_s: float) -> NormalizedResult:
+            nonlocal seen_tokens
+            self.limiter.check(p)
+            tool = self._get_tool(p, tool_id)
+            if not tool.read_only:
+                raise ForbiddenError("only read-only tools can be called from code; use action=execute")
+            exp = expected_duration(tool, self.store.get_durations(tool_id))
+            if exp is not None and exp > self.s.code_timeout_s:
+                raise InvalidArgumentsError("this tool runs too long for code; use action=execute")
+            validate_arguments(tool_id, tool.input_schema, args)
+            server, _, name = tool_id.partition(".")
+            started = time.time()
+            raw = await self.upstreams.call_tool(server, name, args, timeout_s=min(left_s, self.s.sync_timeout_s),
+                                                 retry_safe=True, user=User.of(p))
+            self.store.record_duration(tool_id, time.time() - started)
+            res = normalize(tool_id, raw)
+            seen_tokens += self.counter.count_text(_dump(res.to_agent()))
+            if tool_id not in used:
+                self._record_selection(p, tool_id)
+            used[tool_id] = used.get(tool_id, 0) + 1
+            audit("gateway.code_call", p, "ok" if res.ok else "error", tool=tool_id, arg_keys=sorted(args))
+            return res
+
+        out = await run_code(code, call_tool, timeout_s=self.s.code_timeout_s, max_calls=self.s.code_max_calls,
+                             max_steps=self.s.code_max_steps)
+        res = NormalizedResult(ok=True, tool="code", structured=out,
+                               meta={"calls": used, "tokens_processed": seen_tokens})
+        trimmed, _ = fit_to_budget(res, self.counter, int(req.get("max_tokens") or self.s.response_token_budget))
+        return trimmed.to_agent(), seen_tokens
 
     def _submit(self, p: Principal, tool: ToolRecord, args: dict[str, Any], req: dict[str, Any]
                 ) -> tuple[dict[str, Any], int, str]:

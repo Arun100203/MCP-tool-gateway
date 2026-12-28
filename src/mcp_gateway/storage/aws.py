@@ -8,6 +8,7 @@ Table layout (pk / sk), every item may carry `expires_at` (DynamoDB TTL attribut
     TJOBS#<tenant>     <created>#<job_id>     per-tenant job index
     IDEM#<tenant>#<k>  IDEM                   idempotency reservation -> job_id
     KEY#<key_id>       KEY                    API key (hash only)
+    CRED#<owner hash>  <server>               a person's own upstream credential (encrypted by the application)
     USAGE#<tenant>     DAY#<yyyy-mm-dd>       numeric counters (ADD)
     CACHE#<key>        C                      cache entry
     RATE#<key>         W                      fixed-window counter
@@ -184,6 +185,29 @@ class DynamoStore:
         recs = [ApiKeyRecord.model_validate_json(i["doc"]) for i in items]
         return [r for r in recs if tenant is None or r.tenant == tenant]
 
+    # People's own upstream credentials (already encrypted)
+    def get_credential(self, owner: str, server: str) -> str | None:
+        item = self._get(f"CRED#{owner}", server)
+        return str(item["v"]) if item else None
+
+    def put_credential(self, owner: str, server: str, blob: str, replaces: str | None = None) -> bool:
+        cond: dict[str, Any] = {} if replaces is None else {
+            "ConditionExpression": "v = :old", "ExpressionAttributeValues": {":old": replaces}}
+        try:
+            self.table.put_item(Item={"pk": f"CRED#{owner}", "sk": server, "v": blob}, **cond)
+        except ClientError as e:
+            if _cond_failed(e):
+                return False
+            raise
+        return True
+
+    def delete_credential(self, owner: str, server: str) -> bool:
+        resp = self.table.delete_item(Key={"pk": f"CRED#{owner}", "sk": server}, ReturnValues="ALL_OLD")
+        return bool(resp.get("Attributes"))
+
+    def list_credentials(self, owner: str) -> list[str]:
+        return sorted(str(i["sk"]) for i in self._query_all(f"CRED#{owner}"))
+
     # Usage
     def add_usage(self, tenant: str, day: str, counters: dict[str, int]) -> None:
         if not counters:
@@ -213,6 +237,10 @@ class DynamoStore:
     def cache_get(self, key: str) -> str | None:
         item = self._get(f"CACHE#{key}", "C")
         return str(item["v"]) if item else None
+
+    def cache_pop(self, key: str) -> str | None:
+        old = self.table.delete_item(Key={"pk": f"CACHE#{key}", "sk": "C"}, ReturnValues="ALL_OLD").get("Attributes")
+        return str(old["v"]) if old and int(old["expires_at"]) >= time.time() else None
 
     def cache_put(self, key: str, value: str, ttl_s: int) -> None:
         if len(value) > 350_000:  # stay under the 400 KB item limit

@@ -13,6 +13,143 @@ upstreams:
       X-MCP-Readonly: "true"
       X-MCP-Toolsets: "repos,issues,pull_requests"
     tags: [engineering]
+    tools:  # search_hints: everyday words for each tool. They only affect search and never reach the model.
+      list_commits: {search_hints: "commit history or git log of a branch, latest commits, recent changes"}
+      get_commit: {search_hints: "one commit by its SHA: what it changed, its diff, files touched, lines added"}
+      search_commits: {search_hints: "find commits by words in the commit message, by author or by date"}
+      get_file_contents: {search_hints: "read or open a file such as README or a config file, browse a folder or directory"}
+      search_code: {search_hints: "grep source code, find where a function, class, import or text is defined or used"}
+      list_branches: {search_hints: "all branch names, check whether a branch exists"}
+      list_pull_requests: {search_hints: "open pull requests of one repository, waiting for review or ready to merge"}
+      search_pull_requests: {search_hints: "find pull requests by author, reviewer, title words or date, across repositories"}
+      pull_request_read: {search_hints: "one pull request by number: details, approval, CI checks, review comments, diff, changed files"}
+      list_issues: {search_hints: "open issues, bugs and problems reported in one repository, filter by label"}
+      search_issues: {search_hints: "find GitHub issues by words, assignee or author, across repositories"}
+      issue_read: {search_hints: "one issue by number: details, comments, discussion, labels, parent and sub-issues"}
+      get_latest_release: {search_hints: "newest version, most recent release and its notes"}
+      list_releases: {search_hints: "all published versions, release history"}
+      get_release_by_tag: {search_hints: "release notes of one specific version, for example v1.2.0"}
+      list_tags: {search_hints: "all git tags, version tags"}
+      get_tag: {search_hints: "one git tag by name: its commit, author and message"}
+      list_repository_collaborators: {search_hints: "people with access to a repository, their permissions, who can push, maintainers"}
+      search_repositories: {search_hints: "find GitHub projects by name, topic or language, repositories owned by a user"}
+      get_label: {search_hints: "one issue label by name: description, colour, whether it exists"}
+      list_issue_types: {search_hints: "kinds of issue the organization allows, such as bug, task or feature"}
+      list_issue_fields: {search_hints: "custom fields on issues, such as priority or dates"}
+
+  # Servers below use each person's own account (user_auth), connected at <gateway URL>/connect. To switch one on: set
+  # enabled: true and allow "<name>.*" for a role below. There is no fallback to a shared token.
+  # read_only: true registers only the tools the vendor marks read-only.
+  #
+  # `headers` here is a low-permission service token, used only to list the server's tools during sync.
+  - name: atlassian  # an Atlassian admin must allow API tokens
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://mcp.atlassian.com/v2/mcp?tools=all
+    headers: {Authorization: "ssm:/mcp-gateway/dev/atlassian-token"}
+    user_auth:
+      scheme: basic
+      help: "Create an API token in your Atlassian account, then enter it as your-email:token."
+      help_url: https://id.atlassian.com/manage-profile/security/api-tokens
+    tags: [engineering]
+
+  - name: datadog  # the host depends on your Datadog site (this is US1)
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://mcp.datadoghq.com/v1/mcp
+    headers: {Authorization: "ssm:/mcp-gateway/dev/datadog-token"}
+    user_auth: {help: "Create a personal access token in Datadog with read-only scopes."}
+    tags: [engineering]
+
+  - name: postman
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://mcp.postman.com/minimal
+    headers: {Authorization: "ssm:/mcp-gateway/dev/postman-token"}
+    user_auth: {help: "Create an API key in your Postman account settings."}
+    tags: [engineering]
+
+  # Google Workspace: one OAuth client for all six (redirect URI: <gateway URL>/oauth/callback). Google lists these
+  # tools without a sign-in, so no service token is needed.
+  - name: gmail
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://gmailmcp.googleapis.com/mcp/v1
+    user_auth:
+      paste: false
+      oauth:
+        <<: &google
+          authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+          token_url: https://oauth2.googleapis.com/token
+          client_id: "ssm:/mcp-gateway/dev/google-client-id"
+          client_secret: "ssm:/mcp-gateway/dev/google-client-secret"
+          extra_params: {access_type: offline, prompt: consent}
+        scopes: [https://www.googleapis.com/auth/gmail.readonly]
+    tags: [collaboration]
+
+  - name: drive
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://drivemcp.googleapis.com/mcp/v1
+    user_auth:
+      paste: false
+      oauth:
+        <<: *google
+        scopes: [https://www.googleapis.com/auth/drive.readonly]
+    tags: [collaboration]
+
+  - name: docs
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://docsmcp.googleapis.com/mcp/v1
+    user_auth:
+      paste: false
+      oauth:
+        <<: *google
+        scopes: [https://www.googleapis.com/auth/documents.readonly, https://www.googleapis.com/auth/drive.readonly]
+    tags: [collaboration]
+
+  - name: sheets
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://sheetsmcp.googleapis.com/mcp/v1
+    user_auth:
+      paste: false
+      oauth:
+        <<: *google
+        scopes: [https://www.googleapis.com/auth/spreadsheets.readonly, https://www.googleapis.com/auth/drive.readonly]
+    tags: [collaboration]
+
+  - name: slides
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://slidesmcp.googleapis.com/mcp/v1
+    user_auth:
+      paste: false
+      oauth:
+        <<: *google
+        scopes: [https://www.googleapis.com/auth/presentations.readonly, https://www.googleapis.com/auth/drive.readonly]
+    tags: [collaboration]
+
+  - name: calendar
+    enabled: false
+    read_only: true
+    transport: http
+    url: https://calendarmcp.googleapis.com/mcp/v1
+    user_auth:
+      paste: false
+      oauth:
+        <<: *google
+        scopes: [https://www.googleapis.com/auth/calendar.calendarlist.readonly, https://www.googleapis.com/auth/calendar.events.readonly, https://www.googleapis.com/auth/calendar.events.freebusy]
+    tags: [collaboration]
 
   # Demo servers, run in-process inside the Lambda/Fargate image. Replace them with your real upstreams
   # (transport http | sse). stdio servers cannot run in Lambda: wrap them as HTTP services first.
