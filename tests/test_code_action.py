@@ -8,7 +8,7 @@ import anyio
 import mcp_types as types
 import pytest
 
-from mcp_gateway.models import ToolRecord
+from mcp_gateway.models import Principal, ToolRecord
 from tests.conftest import make_settings
 
 
@@ -127,6 +127,27 @@ def test_aws_config_personal_servers_are_read_only_and_never_shared():
 
     cfg = load_gateway_config("config/gateway.aws.yaml")
     personal = {u.name: u for u in cfg.upstreams if u.user_auth}
-    assert {n for n, u in personal.items() if u.enabled} == {"atlassian", "gmail", "drive", "docs", "sheets", "slides",
-                                                            "calendar"}
+    assert {n for n, u in personal.items() if u.enabled} == {
+        "github", "atlassian", "datadog", "postman", "gmail", "drive", "docs", "sheets", "slides", "calendar"}
     assert all(u.read_only for u in personal.values())
+    public = [u for u in cfg.upstreams if u.enabled and not u.user_auth]
+    assert {u.name for u in public} == {"awsdocs", "mslearn", "context7"}
+    assert all(u.read_only and not u.headers for u in public)  # no shared credential anywhere
+    assert not any(r.allow_destructive for n, r in cfg.roles.items() if n != "admin")
+
+
+async def test_aws_config_gives_tools_only_to_people_in_a_group(container):
+    from mcp_gateway.auth import Policy
+    from mcp_gateway.config import load_gateway_config
+
+    cfg = load_gateway_config("config/gateway.aws.yaml")
+    sample = container.store.list_tools()[0]
+    tools = [sample.model_copy(update={"id": f"{u.name}.get_thing", "server": u.name, "quarantined": False,
+                                       "disabled": False}) for u in cfg.upstreams if u.enabled]
+
+    def seen(*roles: str) -> set[str]:
+        p = Principal(subject="p", tenant="default", roles=list(roles))
+        return {x.server for x in tools if Policy(cfg).can_see(p, x)}
+
+    assert seen("default") == set()
+    assert seen("default", "engineer") == seen("default", "admin") == {u.name for u in cfg.upstreams if u.enabled}

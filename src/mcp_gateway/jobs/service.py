@@ -19,7 +19,13 @@ import anyio
 
 from mcp_gateway.auth.connections import User
 from mcp_gateway.config import GatewayConfig, Settings
-from mcp_gateway.errors import ConflictError, GatewayError, NotFoundError, UpstreamTimeoutError
+from mcp_gateway.errors import (
+    ConflictError,
+    GatewayError,
+    NotFoundError,
+    RateLimitedError,
+    UpstreamTimeoutError,
+)
 from mcp_gateway.execution.normalizer import fit_to_budget, normalize
 from mcp_gateway.jobs.backends import Dispatcher, Launcher, Notifier
 from mcp_gateway.jobs.webhook import validate_callback_url
@@ -102,6 +108,10 @@ class JobService:
                 found = self.store.get_job(existing)
                 if found:
                     return self.get(p, found.job_id), False  # applies the ownership check
+        mine = sum((j.tenant, j.subject) == (p.tenant, p.subject) for j in self.store.list_active_jobs()
+                   if j.status in ACTIVE)
+        if mine >= self.s.max_active_jobs:  # a long job is a paid container: a runaway agent must not start hundreds
+            raise RateLimitedError(f"you already have {mine} jobs running; wait for one to finish or cancel it")
         self.store.create_job(job)
         try:
             self.dispatcher.dispatch(job.job_id)
@@ -297,9 +307,11 @@ class JobService:
 
     def _publish(self, job: Job) -> None:
         event = JobEvent(event=f"job.{job.status.value.lower()}", job_id=job.job_id, tenant=job.tenant,
-                         tool=job.tool_id, status=job.status.value, summary=job.result_summary,
+                         tool=job.tool_id, status=job.status.value,
+                         summary="" if job.user_scoped else job.result_summary,  # personal data stays in the gateway
                          duration_s=int(job.finished_at - job.started_at) if job.finished_at and job.started_at
-                         else None, result_key=job.result_key, callback_url=job.callback_url, error=job.error)
+                         else None, result_key=None if job.user_scoped else job.result_key,
+                         callback_url=job.callback_url, error=job.error)
         try:
             self.notifier.publish(event)
         except Exception as e:  # noqa: BLE001 - notification failure must not fail the job

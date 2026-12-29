@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     lambda_job_max_s: float = 600.0
     default_max_runtime_s: float = 3600.0
     hard_max_runtime_s: float = 4 * 3600.0
+    max_active_jobs: int = 5  # per person
     heartbeat_s: float = 30.0
     stale_heartbeat_s: float = 180.0
     response_token_budget: int = 2000
@@ -152,6 +153,7 @@ class UserAuthConfig(BaseModel):
     paste: bool = True  # people may paste a token on /connect
     scheme: Literal["bearer", "basic", "raw"] = "bearer"  # basic: the person enters email:token
     header: str = "Authorization"
+    prefix: str = ""  # raw only: a word sent before the token, e.g. "Sentry-Bearer"
     help: str = ""
     help_url: str = ""
     oauth: OAuthConfig | None = None  # adds a "Sign in" button
@@ -226,6 +228,7 @@ class ModelPrice(BaseModel):
 class SecurityConfig(BaseModel):
     pin_schemas: bool = True  # quarantine tools whose description/schema changed after first approval
     quarantine_suspicious: bool = True
+    quarantine_new_tools: bool = False  # hold tools a known server adds later until an admin approves them
     max_description_chars: int = 1200
     require_confirm_for_destructive: bool = True
     allow_http_webhooks: bool = False  # only for local development

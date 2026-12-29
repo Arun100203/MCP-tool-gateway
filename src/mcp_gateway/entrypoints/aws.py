@@ -123,7 +123,8 @@ def _get_authenticator() -> Any:
 
 def authorizer_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """HTTP API Lambda authorizer, simple response format. API Gateway caches the answer per identity source."""
-    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    # Only the header that API Gateway caches by: accepting x-api-key too would cache its owner under another value.
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items() if k.lower() == "authorization"}
     try:
         p = _get_authenticator().authenticate(headers)
     except GatewayError as e:

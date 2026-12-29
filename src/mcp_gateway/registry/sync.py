@@ -21,7 +21,8 @@ log = get_logger(__name__)
 
 
 def to_record(server: str, tool: types.Tool, cfg: GatewayConfig, previous: ToolRecord | None,
-              counter: TokenCounter) -> ToolRecord:
+              counter: TokenCounter, added: bool = False) -> ToolRecord:
+    """`added`: this server was synced before, but without this tool."""
     sec = cfg.security
     raw_desc = tool.description or ""
     raw_schema = tool.input_schema or {"type": "object"}
@@ -59,13 +60,24 @@ def to_record(server: str, tool: types.Tool, cfg: GatewayConfig, previous: ToolR
         rec.expected_duration_s = previous.expected_duration_s
     # Quarantine rules
     reasons = suspicious_reasons(raw_desc, raw_schema) if sec.quarantine_suspicious else []
+    approved = previous is not None and not previous.quarantined and previous.approved_hash == h
+    loosened = previous is not None and ((rec.read_only and not previous.read_only)
+                                         or (previous.destructive and not rec.destructive))
     if previous and previous.quarantined and previous.schema_hash == h:
         rec.quarantined, rec.quarantine_reason = True, previous.quarantine_reason
-    if reasons:
+    if approved and not (sec.pin_schemas and loosened):
+        pass  # an admin accepted exactly this text, or it passed when it was first seen
+    elif reasons:
         rec.quarantined, rec.quarantine_reason = True, "suspicious description: " + "; ".join(reasons)[:300]
     elif sec.pin_schemas and previous and rec.approved_hash != h:
         rec.quarantined = True
         rec.quarantine_reason = "description or schema changed since approval; run `mcp-gateway tools approve`"
+    elif sec.pin_schemas and loosened:
+        rec.quarantined = True
+        rec.quarantine_reason = "the server now calls this tool safer than before; run `mcp-gateway tools approve`"
+    elif sec.quarantine_new_tools and added:
+        rec.quarantined = True
+        rec.quarantine_reason = "new tool on a known server; run `mcp-gateway tools approve`"
     # Token sizes (exact with the Anthropic counter, cached by content so re-syncs are free)
     rec.tokens_full = counter.count_tool(tool_definition(tool_id, desc, schema))
     rec.tokens_card = counter.count_text(str(rec.card()))
@@ -98,7 +110,9 @@ async def sync_registry(cfg: GatewayConfig, store: Store, upstreams: UpstreamMan
             records.extend(keep)
             seen.update(t.id for t in keep)
             continue
-        recs = [to_record(up.name, t, cfg, existing.get(f"{up.name}.{t.name}"), counter) for t in tools
+        known = any(t.server == up.name for t in existing.values())
+        recs = [to_record(up.name, t, cfg, existing.get(f"{up.name}.{t.name}"), counter,
+                          added=known and f"{up.name}.{t.name}" not in existing) for t in tools
                 if not up.read_only or (t.annotations and t.annotations.read_only_hint)]
         records.extend(recs)
         seen.update(r.id for r in recs)

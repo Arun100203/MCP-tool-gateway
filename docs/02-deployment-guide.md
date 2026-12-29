@@ -158,9 +158,28 @@ aws ssm put-parameter --type SecureString --name /mcp-gateway/dev/upstreams/gith
 ```
 
 `read_only: true` on an upstream registers only the tools that server marks read-only. `config/gateway.aws.yaml` has
-Atlassian and six Google Workspace servers switched on, and Datadog and Postman with `enabled: false`. None has been
-tested with a real account yet. The demo `workspace` server is off there because its made-up emails and tickets could be
-mistaken for real ones.
+these servers:
+
+| Servers | State | Account |
+|---|---|---|
+| `github`, `atlassian`, `datadog`, `postman`, `gmail`, `drive`, `docs`, `sheets`, `slides`, `calendar` | on | each person's own |
+| `awsdocs`, `mslearn`, `context7` (public documentation) | on | none needed; search words go to AWS, Microsoft and Upstash |
+| `sentry`, `linear` | off, ready to use | each person's own |
+| `workspace`, `data` (demo) | off: made-up data, and `data` jobs start paid containers | none |
+
+Drive has been tested with a real account, and Atlassian sign-in has too. Datadog, Postman, Sentry and Linear have not.
+A server whose token is missing in SSM shows `ok: false` in the sync report and does not affect the others. Figma accepts
+only clients from its own catalog, and Slack needs an app registered in your workspace, so neither is included.
+
+New tools that a vendor adds to a known server, tools with suspicious wording, and tools that suddenly claim to be safer
+are held until an admin approves them. Then run a sync:
+
+```bash
+mcp-gateway tools list --quarantined
+```
+```bash
+mcp-gateway tools approve "context7.*"
+```
 
 ### 6.1 Each person's own account (`user_auth`)
 
@@ -169,7 +188,7 @@ their gateway key, and paste a token or sign in. Until then, calls to that serve
 
 1. Give each person their own key: `mcp-gateway keys create --subject <person> --roles engineer`.
 2. Set `enabled: true` for the server and allow `"<name>.*"` for a role.
-3. Atlassian, Datadog, Postman: store a low-permission service token in the SSM parameter named in `headers`. It is
+3. GitHub, Atlassian, Datadog, Postman: store a low-permission service token in the SSM parameter named in `headers`. It is
    used only to list the tools. For Atlassian the value is `Basic <base64 of email:token>`, and an organization admin
    must first turn on **API token** under Atlassian Administration > Connectors > Atlassian MCP server > Authentication.
 4. Google: in one Google Cloud project, enable both the MCP services (`gmailmcp`, `drivemcp`, `docsmcp`, `sheetsmcp`,
@@ -196,7 +215,8 @@ Add a person (Cognito emails them a temporary password):
 aws cognito-idp admin-create-user --user-pool-id <user_pool_id> --username <email> --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
 ```
 
-Give them a role. The group name is the role name; everyone also gets the `default` role:
+Give them a role. The group name is the role name. Everyone also gets the `default` role, which allows no tools in
+`config/gateway.aws.yaml`, so a person without a group sees nothing:
 
 ```bash
 aws cognito-idp admin-add-user-to-group --user-pool-id <user_pool_id> --username <email> --group-name engineer
@@ -289,6 +309,8 @@ async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {key}"}) as htt
  "idempotency_key": "backfill-jan", "callback_url": "https://hooks.example.com/mcp-jobs"}
 ```
 
+This needs the demo `data` server: set it to `enabled: true` first.
+
 Then `{"action": "job", "job_id": "<id>"}` until `SUCCEEDED`, and `{"action": "job", "job_id": "<id>", "op": "result"}`.
 
 Webhook receivers verify the signature (secret: `aws ssm get-parameter --with-decryption --name /mcp-gateway/<env>/webhook-secrets/<tenant>`):
@@ -304,6 +326,8 @@ def verify(secret: str, body: bytes, header: str, tolerance_s: int = 300) -> boo
     expected = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, sig)
 ```
+
+Jobs that used a person's own account send no summary and no `result_url`.
 
 Payload: `{event, job_id, tenant, tool, status, summary, duration_s, error?, ts, result_url?}` where `result_url`
 is a presigned S3 link valid for 15 minutes. Deliveries can repeat (at-least-once): de-duplicate on the

@@ -48,9 +48,9 @@ module "gateway" {
   alert_emails  = var.alert_emails
 
   api_throttle_rate      = 20
-  point_in_time_recovery = false
-  deletion_protection    = false
-  force_destroy_bucket   = true
+  point_in_time_recovery = true
+  deletion_protection    = true
+  force_destroy_bucket   = false
 }
 
 output "mcp_url" {

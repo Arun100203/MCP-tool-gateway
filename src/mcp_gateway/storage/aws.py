@@ -27,6 +27,8 @@ from botocore.exceptions import ClientError
 
 from mcp_gateway.models import TERMINAL_STATES, ApiKeyRecord, Job, JobStatus, ToolRecord
 
+JOB_TTL_S = 30 * 86400  # job records hold arguments and a summary, so they are not kept for ever
+
 _MAX_DURATIONS = 50
 
 
@@ -90,7 +92,8 @@ class DynamoStore:
     # Jobs
     def create_job(self, job: Job) -> None:
         self.table.put_item(
-            Item={"pk": f"JOB#{job.job_id}", "sk": "JOB", "doc": job.model_dump_json(), "ver": 1},
+            Item={"pk": f"JOB#{job.job_id}", "sk": "JOB", "doc": job.model_dump_json(), "ver": 1,
+                  "expires_at": int(time.time() + JOB_TTL_S)},
             ConditionExpression="attribute_not_exists(pk)",
         )
         self.table.put_item(Item={"pk": "ACTIVE", "sk": job.job_id})
@@ -99,7 +102,7 @@ class DynamoStore:
                 "pk": f"TJOBS#{job.tenant}",
                 "sk": f"{job.created_at:016.3f}#{job.job_id}",
                 "job_id": job.job_id,
-                "expires_at": int(time.time() + 30 * 86400),
+                "expires_at": int(time.time() + JOB_TTL_S),
             }
         )
 
@@ -119,7 +122,8 @@ class DynamoStore:
             ver = int(item.get("ver", 1))
             try:
                 self.table.put_item(
-                    Item={"pk": f"JOB#{job_id}", "sk": "JOB", "doc": new.model_dump_json(), "ver": ver + 1},
+                    Item={"pk": f"JOB#{job_id}", "sk": "JOB", "doc": new.model_dump_json(), "ver": ver + 1,
+                          "expires_at": int(time.time() + JOB_TTL_S)},
                     ConditionExpression="ver = :v",
                     ExpressionAttributeValues={":v": ver},
                 )

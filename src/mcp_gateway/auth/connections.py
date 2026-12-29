@@ -152,7 +152,7 @@ class UserConnections:
     def header(auth: UserAuthConfig, token: str) -> dict[str, str]:
         if auth.scheme == "basic":
             return {auth.header: "Basic " + base64.b64encode(token.encode()).decode()}
-        return {auth.header: token if auth.scheme == "raw" else f"Bearer {token}"}
+        return {auth.header: f"{auth.prefix} {token}".strip() if auth.scheme == "raw" else f"Bearer {token}"}
 
     async def _refresh(self, cfg: UpstreamServerConfig, oauth: OAuthConfig, user: User, cred: Credential,
                        blob: str) -> str:

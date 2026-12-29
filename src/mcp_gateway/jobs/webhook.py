@@ -31,8 +31,9 @@ def _host_allowed(host: str, domains: list[str]) -> bool:
 
 def _ip_is_public(ip: str) -> bool:
     addr = ipaddress.ip_address(ip)
-    return not (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast
-                or addr.is_unspecified)
+    addr = getattr(addr, "ipv4_mapped", None) or addr
+    return addr.is_global and not (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved
+                                   or addr.is_multicast or addr.is_unspecified)
 
 
 def _resolve_checked(host: str, port: int, allow_private: bool) -> list[str]:

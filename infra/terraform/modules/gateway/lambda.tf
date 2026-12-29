@@ -41,7 +41,7 @@ locals {
       memory  = 512 # Lambda CPU scales with memory; 256 MB was too slow for a cold start
       timeout = 10
       env     = {}
-      perms   = ["ddb", "ssm"]
+      perms   = ["ddb_read_keys", "ssm_pepper"]
     }
     worker = {
       handler = "mcp_gateway.entrypoints.aws.worker_handler"
@@ -55,7 +55,7 @@ locals {
       memory  = 256
       timeout = 30
       env     = {}
-      perms   = ["s3_read", "ssm", "notifier_dlq"]
+      perms   = ["s3_read", "ssm_webhook", "notifier_dlq"]
     }
     sweeper = {
       handler = "mcp_gateway.entrypoints.aws.sweeper_handler"

@@ -11,6 +11,23 @@ locals {
       resources  = [aws_dynamodb_table.main.arn]
       conditions = []
     }]
+    # The authorizer runs before anyone is identified, so it can only look keys up and read the one secret it needs.
+    ddb_read_keys = [{
+      sid        = "ReadKeys", actions = ["dynamodb:GetItem"], resources = [aws_dynamodb_table.main.arn],
+      conditions = [{ test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = ["KEY#*"] }]
+    }]
+    ssm_pepper = [
+      { sid = "Pepper", actions = ["ssm:GetParameter"], resources = [aws_ssm_parameter.pepper.arn], conditions = [] },
+      { sid = "DecryptPepper", actions = ["kms:Decrypt"], resources = ["*"],
+      conditions = [{ test = "StringEquals", variable = "kms:ViaService", values = ["ssm.${var.region}.amazonaws.com"] }] },
+    ]
+    ssm_webhook = [
+      { sid       = "WebhookSecrets", actions = ["ssm:GetParameter"],
+        resources = ["arn:aws:ssm:${var.region}:${local.account_id}:parameter${local.ssm_prefix}/webhook-secrets/*", aws_ssm_parameter.pepper.arn],
+      conditions = [] },
+      { sid = "DecryptWebhook", actions = ["kms:Decrypt"], resources = ["*"],
+      conditions = [{ test = "StringEquals", variable = "kms:ViaService", values = ["ssm.${var.region}.amazonaws.com"] }] },
+    ]
     s3_rw = [
       { sid = "BucketObjects", actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
       resources = ["${aws_s3_bucket.main.arn}/*"], conditions = [] },

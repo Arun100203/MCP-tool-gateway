@@ -218,7 +218,7 @@ measure billed usage and task success with real Claude runs before quoting numbe
 | L22 | **Rate limiting is fixed-window per minute** (bursts at window edges). | Approximate fairness. | API Gateway throttling also applies. |
 | L23 | **Budgets alert, they do not stop spending**; AWS billing data lags 8–24 h. | Overspend is possible before an alert. | Invocation alarm (near real time) + reserved-concurrency kill switch. |
 | L24 | **Generated secrets are in Terraform state.** | State bucket access = secret access. | Private, encrypted, versioned state bucket; rotate in SSM after creation if required. |
-| L25 | **Deploy role uses `PowerUserAccess`** plus project-scoped IAM. | Broad for a CI role. | Replace with a resource-scoped policy for production accounts. |
+| L25 | **Deploy role uses `PowerUserAccess`** plus project-scoped IAM. It cannot change itself, but it can still create a powerful role with a project name. | Whoever can push to the main branch can reach the whole account. | Protect the branch; add a permissions boundary for production accounts. |
 | L26 | **Fargate tasks run in public subnets** (outbound only, no inbound rules). | Some policies forbid public IPs. | Private subnets + NAT gateway (≈ $32/month more). |
 | L27 | **No WAF**, single region, no multi-region failover. | Basic edge protection only. | Add AWS WAF (≈ $5+/month) and a second region if needed. |
 | L28 | **Upstream config is baked into the image**: changing upstreams needs a deploy. | Minutes, not seconds. | CI deploys on merge; config could move to S3/SSM later. |
@@ -228,20 +228,22 @@ measure billed usage and task success with real Claude runs before quoting numbe
 | L32 | `security.allow_http_webhooks: true` (set in the **local** `config/gateway.yaml` so webhooks can reach `http://localhost`) disables the https, allowlist and public-IP checks entirely. | Unsafe if copied to a deployed config. | `config/gateway.aws.yaml` sets it to `false`, and the gateway refuses to start with `backend=aws` if it is `true`. |
 | L33 | **The code sandbox is an interpreter, not a separate VM.** Scripts are never compiled or passed to `exec`; only listed syntax and methods run. But it shares the API Lambda's process. | A bug in the interpreter would be a bug inside the gateway. | Read-only tools only, hard limits, attack and fuzz tests; `MGW_CODE_ENABLED=false` turns it off. |
 | L34 | `action=code` cannot call write tools, start jobs or run longer than 20 s. | Those need `execute`. | By design: a script cannot ask the user to confirm. |
-| L35 | Servers **without** `user_auth` (GitHub today) use one shared token: every caller acts as that account. | The vendor's permissions and logs do not see the real person. | Add `user_auth` to the server, or use a least-privilege service account. |
+| L35 | Servers **without** `user_auth` (none in the AWS config today) use one shared token: every caller acts as that account. | The vendor's permissions and logs do not see the real person. | Add `user_auth` to the server, or use a least-privilege service account. |
 | L36 | **A person is identified by tenant + subject.** Two people whose gateway keys have the same subject share one connection. | One could use the other's account. | Give each person their own key with their own subject. |
 | L37 | The gateway holds people's tokens. They are encrypted, but whoever administers the AWS account can read the key and decrypt them. | Administrators must be trusted. | Use a company account with few administrators, and limited tokens. |
 | L38 | OAuth needs a client you registered with the provider; automatic client registration is not supported. Each Google app is a separate sign-in. **Sign-in was tested with a fake provider, not with Google.** | Setup work; up to six sign-ins for Google. | — |
 | L39 | Disconnecting deletes the stored token but does not revoke it at the provider. | It stays valid there until it expires. | Remove it in the provider's account settings too. |
 | L40 | A login is valid for 60 minutes and the authorizer caches it for 5. | Someone disabled in Cognito can keep working for up to 65 minutes. | Lower `access_token_validity`. |
 | L41 | A person's gateway key and their Cognito login are two identities. | Accounts connected with one are not visible with the other. | Use the login for people and keys only for scripts. |
-| L42 | **Sign-in was tested with a fake Cognito and the MCP SDK client, not with real Cognito or Claude Code.** | The first deploy may need small fixes. | — |
+| L42 | Real Cognito sign-in with Claude Code works; renewal after 60 minutes was not observed yet. | A person might have to sign in again. | — |
+| L43 | "Read-only" is what each vendor says about its own tools. New or suddenly safer tools are held for approval, but the first list is trusted. | A mislabelled tool could write. | Give every token read-only permissions, so the vendor refuses writes. |
+| L44 | Python dependencies are not locked by hash. | A hijacked package release could enter the next image. | Build from a hash-locked requirements file. |
 
 ## 5. Verification status
 
 | Check | Status |
 |---|---|
-| Unit, integration (moto), over-the-wire MCP and Lambda handler tests | 222 tests passing; end-to-end run against the live local server (search, describe, execute, trimming, long job, signed webhook, savings, 401 without key) (`make test`) |
+| Unit, integration (moto), over-the-wire MCP and Lambda handler tests | 243 tests passing; end-to-end run against the live local server (search, describe, execute, trimming, long job, signed webhook, savings, 401 without key) (`make test`) |
 | Lint (`ruff`) | clean |
 | Retrieval gate | passing (recall@3 0.94 ≥ 0.90) |
 | Container image | builds; Lambda handler answers `/health`, `tools/list` and `tools/call` under the Lambda runtime emulator; Fargate entry point imports |

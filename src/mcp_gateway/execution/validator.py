@@ -7,6 +7,8 @@ from typing import Any
 
 import jsonschema
 from jsonschema.validators import validator_for
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 from mcp_gateway.errors import InvalidArgumentsError
 
@@ -20,7 +22,7 @@ def _validator(schema_json: str) -> jsonschema.protocols.Validator:
     schema = json.loads(schema_json)
     cls = validator_for(schema, default=jsonschema.Draft202012Validator)
     cls.check_schema(schema)
-    return cls(schema)
+    return cls(schema, registry=Registry())  # an empty registry: a "$ref" to a URL or file is never fetched
 
 
 def validate_arguments(tool_id: str, schema: dict[str, Any], arguments: dict[str, Any]) -> None:
@@ -34,7 +36,10 @@ def validate_arguments(tool_id: str, schema: dict[str, Any], arguments: dict[str
         validator = _validator(json.dumps(schema or {"type": "object"}, sort_keys=True))
     except jsonschema.SchemaError:
         return  # an invalid upstream schema cannot be enforced; the upstream will validate
-    errors = sorted(validator.iter_errors(arguments), key=lambda e: list(e.path))
+    try:
+        errors = sorted(validator.iter_errors(arguments), key=lambda e: [str(p) for p in e.path])
+    except Unresolvable:
+        raise InvalidArgumentsError(f"the schema of {tool_id} refers to an outside document and is refused") from None
     if errors:
         msgs = []
         for e in errors[:5]:

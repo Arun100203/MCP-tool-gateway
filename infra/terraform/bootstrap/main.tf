@@ -38,6 +38,12 @@ variable "github_sub_prefix" {
   EOT
 }
 
+variable "deploy_environments" {
+  type        = list(string)
+  description = "GitHub environments that may deploy. Add \"prod\" when it exists and has required reviewers."
+  default     = ["dev"]
+}
+
 variable "create_oidc_provider" {
   type        = bool
   default     = true
@@ -144,12 +150,12 @@ data "aws_iam_policy_document" "deploy_trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Only jobs running in this repository's GitHub environments (dev, prod) may deploy. The deploy job always
-    # declares an environment, so the branch name (main or master) does not matter here.
+    # Only jobs running in these GitHub environments may deploy. No wildcard: anyone who can push a workflow could
+    # otherwise invent an environment name and skip the approval that prod asks for.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["${local.sub_prefix}:environment:*"]
+      values   = [for e in var.deploy_environments : "${local.sub_prefix}:environment:${e}"]
     }
   }
 }
@@ -177,6 +183,27 @@ data "aws_iam_policy_document" "deploy_iam" {
       "iam:DetachRolePolicy", "iam:UpdateAssumeRolePolicy",
     ]
     resources = ["arn:aws:iam::${local.account_id}:role/${var.project}-*"]
+  }
+  # The role's own name matches the pattern above, so without this it could make itself an administrator.
+  statement {
+    sid       = "NeverChangeItself"
+    effect    = "Deny"
+    actions   = ["iam:*"]
+    resources = ["arn:aws:iam::${local.account_id}:role/${var.project}-github-deploy"]
+  }
+  statement {
+    sid       = "OnlyBasicManagedPolicies"
+    effect    = "Deny"
+    actions   = ["iam:AttachRolePolicy"]
+    resources = ["*"]
+    condition {
+      test     = "ArnNotEquals"
+      variable = "iam:PolicyARN"
+      values = [
+        "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+        "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",
+      ]
+    }
   }
 }
 

@@ -16,7 +16,19 @@ _SECRET_VALUES = [
     re.compile(r"AKIA[0-9A-Z]{16}"),  # AWS access key ids
     re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}"),
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"(?i)basic\s+[A-Za-z0-9+/=]{16,}"),
+    re.compile(r"ATATT[A-Za-z0-9_=-]{16,}"),  # Atlassian
+    re.compile(r"ya29\.[A-Za-z0-9._-]{16,}|GOCSPX-[A-Za-z0-9_-]{16,}|1//[A-Za-z0-9_-]{20,}"),  # Google
+    re.compile(r"PMAK-[A-Za-z0-9-]{16,}|lin_api_[A-Za-z0-9]{16,}|sntry[a-z]_[A-Za-z0-9+/=_-]{16,}"),
+    re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),  # JWT
 ]
+
+
+def redact_text(text: str) -> str:
+    for pat in _SECRET_VALUES:
+        text = pat.sub("***", text)
+    return text
 
 
 def redact(value: Any, depth: int = 0) -> Any:
@@ -28,10 +40,7 @@ def redact(value: Any, depth: int = 0) -> Any:
     if isinstance(value, list | tuple):
         return [redact(v, depth + 1) for v in value[:50]]
     if isinstance(value, str):
-        out = value
-        for pat in _SECRET_VALUES:
-            out = pat.sub("***", out)
-        return out[:2000]
+        return redact_text(value)[:2000]
     return value
 
 
@@ -47,7 +56,7 @@ class JsonFormatter(logging.Formatter):
         if isinstance(extra, dict):
             payload.update(redact(extra))
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)[-4000:]
+            payload["exc"] = redact_text(self.formatException(record.exc_info))[-4000:]
         return json.dumps(payload, default=str, separators=(",", ":"))
 
 

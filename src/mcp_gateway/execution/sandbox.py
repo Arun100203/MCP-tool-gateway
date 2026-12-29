@@ -21,7 +21,8 @@ from typing import Any
 
 MAX_CODE_CHARS = 8000
 MAX_DEPTH = 60
-MAX_INT_BITS = 256
+MAX_INT_BITS = 64  # also keeps integers with equal hashes rare, so sets and dicts cannot be made slow
+MAX_ROUND_DIGITS = 30
 MAX_LOOP_ITEMS = 100_000
 MAX_VALUE_SIZE = 500_000  # characters in one string, or items in one collection
 
@@ -76,7 +77,8 @@ class Sandbox:
         self._out_chars = 0
         self.vars: dict[str, Any] = {}
         self._builtins: dict[str, Callable[..., Any]] = {
-            "len": len, "str": self._str, "int": self._int, "float": float, "bool": bool, "abs": abs, "round": round,
+            "len": len, "str": self._str, "int": self._int, "float": float, "bool": bool, "abs": abs,
+            "round": self._round,
             "range": self._range, "list": self._list, "dict": self._dict, "set": lambda x=(): set(self._iter(x)),
             "sum": lambda x, start=0: self._sum(x, start), "any": lambda x: any(self._iter(x)),
             "all": lambda x: all(self._iter(x)), "min": self._min, "max": self._max,
@@ -148,7 +150,7 @@ class Sandbox:
         """Charge steps for a freshly built value, so the step limit also bounds the total memory allocated."""
         self._check(v)
         if isinstance(v, (str, list, tuple, dict, set)):
-            self._tick(len(v) // 100)
+            self._tick(len(v) // (100 if isinstance(v, str) else 10))  # an item takes far more memory than a character
         return v
 
     def _check_tuple(self, v: tuple[Any, ...]) -> None:
@@ -198,6 +200,13 @@ class Sandbox:
         if isinstance(v, str) and len(v) > 80:
             raise SandboxError("number is too long")
         return int(v)
+
+    @staticmethod
+    def _round(v: Any, digits: Any = None) -> Any:
+        """round(1, -10**8) would compute 10**(10**8) inside one uninterruptible call."""
+        if digits is not None and (not isinstance(digits, int) or abs(digits) > MAX_ROUND_DIGITS):
+            raise SandboxError(f"round() accepts at most {MAX_ROUND_DIGITS} digits")
+        return round(v, digits)
 
     def _list(self, v: Any = ()) -> list[Any]:
         return self._iter(v)
@@ -536,7 +545,7 @@ class Sandbox:
         self._check(obj)
         if isinstance(obj, dict) and name in ("keys", "values", "items"):
             return self._new(list(res))
-        return self._new(res) if name in ("copy", "union", "intersection", "difference") else res
+        return self._new(res) if isinstance(res, (list, dict, set)) and res is not obj else res
 
 
 def _as_load(t: ast.expr) -> ast.expr:

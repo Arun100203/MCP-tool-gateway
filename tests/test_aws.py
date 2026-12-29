@@ -96,7 +96,7 @@ def test_authorizer_handler(monkeypatch, container):
     monkeypatch.setattr(aws, "_authn", container.auth)  # the authorizer builds only an Authenticator
     monkeypatch.setattr(aws, "get_container", lambda: pytest.fail("authorizer must not build the full container"))
     raw, _ = container.auth.api_keys.create("acme", "bot", ["engineer"])
-    ok = aws.authorizer_handler({"headers": {"X-Api-Key": raw}}, None)
+    ok = aws.authorizer_handler({"headers": {"Authorization": f"Bearer {raw}"}}, None)
     assert ok["isAuthorized"] and ok["context"]["tenant"] == "acme"
     assert aws.authorizer_handler({"headers": {}}, None) == {"isAuthorized": False}
     os.environ.pop("X", None)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fnmatch
 import json
 import os
 import sys
@@ -87,7 +88,9 @@ def cmd_tools(a: argparse.Namespace) -> None:
         print(f"# {len(tools)} tools, {sum(t.tokens_full for t in tools)} tokens if all exposed directly",
               file=sys.stderr)
     elif a.tools_cmd == "approve":
-        _print(approve_tool(c.store, a.tool_id).model_dump(include={"id", "quarantined", "approved_hash"}))
+        ids = [t.id for t in c.store.list_tools() if t.quarantined and fnmatch.fnmatchcase(t.id, a.tool_id)]
+        _print([approve_tool(c.store, i).model_dump(include={"id", "quarantined", "approved_hash"}) for i in ids])
+        print("# run a sync to make them searchable", file=sys.stderr)
 
 
 def cmd_search(a: argparse.Namespace) -> None:
