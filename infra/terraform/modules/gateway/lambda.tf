@@ -25,6 +25,7 @@ locals {
     MGW_EMBEDDER              = var.embedder
     MGW_EMF_ENABLED           = "true"
     MGW_RESULT_RETENTION_DAYS = tostring(var.result_retention_days)
+    MGW_AWS_READ_ROLE_ARN     = aws_iam_role.aws_read.arn
     MGW_LAMBDA_JOB_MAX_S      = tostring(min(600, var.worker_timeout_s - 60))
   }, var.extra_env)
 
@@ -34,7 +35,7 @@ locals {
       memory  = var.api_memory_mb
       timeout = 29 # API Gateway HTTP API maximum is 30 s
       env     = { MGW_TRUST_APIGW_AUTHORIZER = "true" }
-      perms   = ["ddb", "s3_rw", "sqs_send", "sns", "ssm", "bedrock", "ecs"]
+      perms   = ["ddb", "s3_rw", "sqs_send", "sns", "ssm", "bedrock", "ecs", "aws_read"]
     }
     authorizer = {
       handler = "mcp_gateway.entrypoints.aws.authorizer_handler"
@@ -48,7 +49,7 @@ locals {
       memory  = 1024
       timeout = var.worker_timeout_s
       env     = {}
-      perms   = ["ddb", "s3_rw", "sns", "ssm", "bedrock", "ecs", "sqs_consume"]
+      perms   = ["ddb", "s3_rw", "sns", "ssm", "bedrock", "ecs", "sqs_consume", "aws_read"]
     }
     notifier = {
       handler = "mcp_gateway.entrypoints.aws.notifier_handler"
@@ -69,7 +70,7 @@ locals {
       memory  = 1024
       timeout = 300
       env     = {}
-      perms   = ["ddb", "s3_rw", "ssm", "bedrock"]
+      perms   = ["ddb", "s3_rw", "ssm", "bedrock", "aws_read"]
     }
   }
 }

@@ -122,7 +122,11 @@ class ToolOverride(BaseModel):
     search_hints: str = Field(default="", max_length=400)  # words people use for this tool; only search sees them
 
 
-def _https_or_local(url: str) -> bool:
+def is_reference(value: str | None) -> bool:
+    return (value or "").startswith(("ssm:", "env:"))
+
+
+def https_or_local(url: str) -> bool:
     p = urlparse(url)
     local = p.scheme == "http" and p.hostname in ("localhost", "127.0.0.1")
     return bool(p.hostname) and (p.scheme == "https" or local)
@@ -140,7 +144,7 @@ class OAuthConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> OAuthConfig:
-        if not (_https_or_local(self.authorize_url) and _https_or_local(self.token_url)):
+        if not (https_or_local(self.authorize_url) and https_or_local(self.token_url)):
             raise ValueError("OAuth URLs must use https")
         if self.client_secret and not self.client_secret.startswith(("ssm:", "env:")):
             raise ValueError("client_secret must be an ssm: or env: reference, never the secret itself")
@@ -167,10 +171,21 @@ class UserAuthConfig(BaseModel):
         return self
 
 
+class AwsAuthConfig(BaseModel):
+    """Sign requests with SigV4 as `role`, for MCP servers hosted by AWS. Everyone shares this role, so it must only
+    be able to read."""
+
+    role: str  # ARN, "env:VAR" or "ssm:/path"
+    region: str = "us-east-1"
+    service: str = "aws-mcp"
+    # Tools the server marks as able to write, which this role makes read-only. IAM enforces it, not the gateway.
+    read_only_tools: list[str] = Field(default_factory=list)
+
+
 class UpstreamServerConfig(BaseModel):
     name: str
     transport: TransportKind
-    url: str | None = None
+    url: str | None = None  # literal, "ssm:/path" or "env:VAR" (an internal address, kept out of the repository)
     command: str | None = None
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
@@ -181,6 +196,7 @@ class UpstreamServerConfig(BaseModel):
     enabled: bool = True
     read_only: bool = False  # register only the tools this server itself marks read-only
     user_auth: UserAuthConfig | None = None  # each caller connects their own account
+    aws_auth: AwsAuthConfig | None = None
     tags: list[str] = Field(default_factory=list)
     description: str = ""
     tools: dict[str, ToolOverride] = Field(default_factory=dict)
@@ -200,8 +216,12 @@ class UpstreamServerConfig(BaseModel):
             raise ValueError(f"{self.name}: command is required for stdio transport")
         if self.transport is TransportKind.inprocess and not self.target:
             raise ValueError(f"{self.name}: target is required for inprocess transport")
-        if self.user_auth and (self.transport is not TransportKind.http or not _https_or_local(self.url or "")):
-            raise ValueError(f"{self.name}: user_auth needs transport http and an https url")
+        # A referenced address is checked when it is read: see UpstreamManager._url.
+        safe = self.transport is TransportKind.http and (is_reference(self.url) or https_or_local(self.url or ""))
+        if (self.user_auth or self.aws_auth) and not safe:
+            raise ValueError(f"{self.name}: user_auth and aws_auth need transport http and an https url")
+        if self.user_auth and self.aws_auth:
+            raise ValueError(f"{self.name}: use user_auth or aws_auth, not both")
         return self
 
 
@@ -225,6 +245,15 @@ class ModelPrice(BaseModel):
     cache_read_multiplier: float = 0.1
 
 
+class DlpConfig(BaseModel):
+    """Data-leak scanning of tool results and arguments (execution/dlp.py)."""
+
+    results: Literal["mask", "off"] = "mask"
+    arguments: Literal["block", "off"] = "block"
+    detect: list[Literal["credentials", "payment_card", "us_ssn", "email"]] = Field(
+        default_factory=lambda: ["credentials", "payment_card", "us_ssn"])
+
+
 class SecurityConfig(BaseModel):
     pin_schemas: bool = True  # quarantine tools whose description/schema changed after first approval
     quarantine_suspicious: bool = True
@@ -232,6 +261,7 @@ class SecurityConfig(BaseModel):
     max_description_chars: int = 1200
     require_confirm_for_destructive: bool = True
     allow_http_webhooks: bool = False  # only for local development
+    dlp: DlpConfig = Field(default_factory=DlpConfig)
 
 
 class GatewayConfig(BaseModel):

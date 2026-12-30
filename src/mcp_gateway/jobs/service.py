@@ -26,6 +26,7 @@ from mcp_gateway.errors import (
     RateLimitedError,
     UpstreamTimeoutError,
 )
+from mcp_gateway.execution.dlp import protect_result
 from mcp_gateway.execution.normalizer import fit_to_budget, normalize
 from mcp_gateway.jobs.backends import Dispatcher, Launcher, Notifier
 from mcp_gateway.jobs.webhook import validate_callback_url
@@ -248,7 +249,7 @@ class JobService:
             return self.store.get_job(job_id)
         duration = time.time() - started
         self.store.record_duration(job.tool_id, duration)
-        res = normalize(job.tool_id, outcome["result"])
+        res = protect_result(normalize(job.tool_id, outcome["result"]), self.config.security.dlp)
         res.meta["duration_s"] = round(duration, 1)
         key = f"results/{job.tenant}/{job_id}.json"
         self.blobs.put_bytes(key, res.model_dump_json().encode(), "application/json")

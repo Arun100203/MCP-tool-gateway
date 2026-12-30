@@ -110,9 +110,9 @@ class UserConnections:
             raise NotFoundError(f"'{name}' is not a server that people connect to")
         return cfg, cfg.user_auth
 
-    @staticmethod
-    def _context(cfg: UpstreamServerConfig, user: User) -> str:
-        return _sha("credential", *user, cfg.name, urlparse(cfg.url or "").netloc.lower())
+    def _context(self, cfg: UpstreamServerConfig, user: User) -> str:
+        url = self.secrets.resolve(cfg.url)  # the real host, also when the address is a reference
+        return _sha("credential", *user, cfg.name, urlparse(url).netloc.lower())
 
     def _load(self, cfg: UpstreamServerConfig, user: User) -> tuple[Credential, str] | None:
         blob = self.store.get_credential(_sha(*user), cfg.name)

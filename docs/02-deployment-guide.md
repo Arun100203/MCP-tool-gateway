@@ -164,6 +164,8 @@ these servers:
 |---|---|---|
 | `github`, `atlassian`, `datadog`, `postman`, `gmail`, `drive`, `docs`, `sheets`, `slides`, `calendar` | on | each person's own |
 | `awsdocs`, `mslearn`, `context7` (public documentation) | on | none needed; search words go to AWS, Microsoft and Upstash |
+| `aws` (live AWS resources) | on | one shared role that can only list and describe (6.3) |
+| `jenkins` | off, needs your Jenkins address (6.4) | each person's own |
 | `sentry`, `linear` | off, ready to use | each person's own |
 | `workspace`, `data` (demo) | off: made-up data, and `data` jobs start paid containers | none |
 
@@ -240,6 +242,47 @@ mcp-gateway connections remove --subject <their "sub" value, from admin-get-user
 
 `login_mfa = "ON"` makes an authenticator-app code compulsory. To use a company login later, add it to the pool as an
 identity provider; the gateway does not change, but people get a new identity and connect their accounts again.
+
+### 6.3 Live AWS resources (`aws`)
+
+AWS's own MCP server can call any AWS API, so the gateway signs in to it as the role `<name>-aws-read`. Terraform creates
+that role with AWS's `ViewOnlyAccess` policy plus CloudWatch alarms, and blocks stored data: S3 objects, table rows,
+secrets, start-up scripts and API key values. It covers only the AWS account the gateway runs in.
+
+### 6.4 Jenkins
+
+1. Install the **MCP Server** plugin in Jenkins. Jenkins must be reachable from AWS over https; the gateway's Lambdas
+   are not in your network. If it is not, add Jenkins to each developer's Claude Code instead (last command).
+2. Store the address and a low-permission token (used only to list the tools):
+
+```bash
+aws ssm put-parameter --type SecureString --name /mcp-gateway/dev/jenkins-url --value "https://<jenkins>/mcp-server/stateless"
+```
+```bash
+aws ssm put-parameter --type SecureString --name /mcp-gateway/dev/jenkins-token --value "Basic <base64 of user:token>"
+```
+
+3. Set `enabled: true` for `jenkins`, deploy, then connect your own account on `/connect`. Only tools that the plugin
+   marks read-only are registered. If the sync shows 0 tools, the plugin version does not mark them.
+
+Jenkins inside your network, without the gateway:
+
+```bash
+claude mcp add -s user --transport http jenkins https://<jenkins>/mcp-server/mcp --header "Authorization: Basic <base64 of user:token>"
+```
+
+### 6.5 Browser tests (Playwright)
+
+This runs on each tester's computer, not in the gateway: it needs a real browser and must reach local and staging sites.
+
+```bash
+claude mcp add -s user playwright -- npx -y @playwright/mcp@0.0.88 --browser chrome --isolated
+```
+
+### 6.6 Data-leak scanning
+
+`security.dlp` in the gateway config. `results: mask` hides matches before the model sees them, and `meta.masked` says
+how many. `arguments: block` refuses a call that would send one. Add `email` to `detect` to hide addresses too.
 
 ## 7. First deployment
 

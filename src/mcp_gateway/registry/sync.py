@@ -6,7 +6,7 @@ import time
 
 import mcp_types as types
 
-from mcp_gateway.config import GatewayConfig
+from mcp_gateway.config import GatewayConfig, UpstreamServerConfig
 from mcp_gateway.logging import get_logger, log_event
 from mcp_gateway.metrics.tokens import TokenCounter, tool_definition
 from mcp_gateway.models import SyncReport, ToolRecord
@@ -18,6 +18,13 @@ from mcp_gateway.storage.base import Store
 from mcp_gateway.upstream.manager import UpstreamManager
 
 log = get_logger(__name__)
+
+
+def marked_read_only(tool: types.Tool, up: UpstreamServerConfig | None) -> bool:
+    """The vendor says so, or the server is reached with a role that can only read."""
+    if up and up.aws_auth and tool.name in up.aws_auth.read_only_tools:
+        return True
+    return bool(tool.annotations and tool.annotations.read_only_hint)
 
 
 def to_record(server: str, tool: types.Tool, cfg: GatewayConfig, previous: ToolRecord | None,
@@ -33,6 +40,7 @@ def to_record(server: str, tool: types.Tool, cfg: GatewayConfig, previous: ToolR
     upstream_cfg = cfg.upstream(server)
     override = upstream_cfg.tools.get(tool.name) if upstream_cfg else None
     tool_id = f"{server}.{tool.name}"
+    read_only = marked_read_only(tool, upstream_cfg)
 
     rec = ToolRecord(
         id=tool_id,
@@ -42,9 +50,9 @@ def to_record(server: str, tool: types.Tool, cfg: GatewayConfig, previous: ToolR
         description=desc,
         input_schema=schema,
         output_schema=tool.output_schema,
-        read_only=bool(ann and ann.read_only_hint),
-        destructive=bool(ann and ann.destructive_hint) and not bool(ann and ann.read_only_hint),
-        idempotent=bool(ann and (ann.idempotent_hint or ann.read_only_hint)),
+        read_only=read_only,
+        destructive=bool(ann and ann.destructive_hint) and not read_only,
+        idempotent=read_only or bool(ann and ann.idempotent_hint),
         tags=sorted(set((upstream_cfg.tags if upstream_cfg else []) + (override.tags if override else []))),
         schema_hash=h,
         approved_hash=previous.approved_hash if previous else h,
@@ -113,7 +121,7 @@ async def sync_registry(cfg: GatewayConfig, store: Store, upstreams: UpstreamMan
         known = any(t.server == up.name for t in existing.values())
         recs = [to_record(up.name, t, cfg, existing.get(f"{up.name}.{t.name}"), counter,
                           added=known and f"{up.name}.{t.name}" not in existing) for t in tools
-                if not up.read_only or (t.annotations and t.annotations.read_only_hint)]
+                if not up.read_only or marked_read_only(t, up)]
         records.extend(recs)
         seen.update(r.id for r in recs)
         q = [r.id for r in recs if r.quarantined]

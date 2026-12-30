@@ -202,6 +202,7 @@ data "aws_iam_policy_document" "deploy_iam" {
       values = [
         "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
         "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",
+        "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess", # the gateway's AWS reading role
       ]
     }
   }

@@ -24,7 +24,7 @@ from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 
 from mcp_gateway.auth.connections import User, UserConnections
-from mcp_gateway.config import GatewayConfig, TransportKind, UpstreamServerConfig
+from mcp_gateway.config import GatewayConfig, TransportKind, UpstreamServerConfig, https_or_local, is_reference
 from mcp_gateway.errors import (
     CircuitOpenError,
     ConnectRequiredError,
@@ -35,6 +35,7 @@ from mcp_gateway.errors import (
 )
 from mcp_gateway.logging import get_logger, log_event
 from mcp_gateway.secrets import SecretResolver
+from mcp_gateway.upstream.aws_auth import RoleSessions, SigV4, session_name
 
 log = get_logger(__name__)
 _SAFE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "PYTHONPATH", "VIRTUAL_ENV", "NODE_PATH", "TMPDIR")
@@ -67,6 +68,7 @@ class UpstreamManager:
         self.secrets = secrets or SecretResolver()
         self.connections = connections
         self._breakers: dict[str, _Breaker] = {}
+        self._aws = RoleSessions()
 
     def server(self, name: str) -> UpstreamServerConfig:
         cfg = self.config.upstream(name)
@@ -77,11 +79,19 @@ class UpstreamManager:
     def _breaker(self, name: str) -> _Breaker:
         return self._breakers.setdefault(name, _Breaker())
 
+    def _url(self, cfg: UpstreamServerConfig) -> str:
+        if not is_reference(cfg.url):
+            return cfg.url or ""
+        url = self.secrets.resolve(cfg.url)
+        if not https_or_local(url):  # never repeat the address: it was kept out of the configuration on purpose
+            raise UpstreamError(f"the address of '{cfg.name}' is missing or does not use https", retryable=False)
+        return url
+
     def _target(self, cfg: UpstreamServerConfig, timeout_s: float, http: httpx2.AsyncClient | None) -> Any:
         if cfg.transport is TransportKind.http:
-            return streamable_http_client(cfg.url or "", http_client=http)
+            return streamable_http_client(self._url(cfg), http_client=http)
         if cfg.transport is TransportKind.sse:
-            return sse_client(cfg.url or "", headers=self.secrets.resolve_map(cfg.headers), timeout=10.0,
+            return sse_client(self._url(cfg), headers=self.secrets.resolve_map(cfg.headers), timeout=10.0,
                               sse_read_timeout=timeout_s + 5)
         if cfg.transport is TransportKind.stdio:
             env = {k: os.environ[k] for k in _SAFE_ENV if k in os.environ}
@@ -92,7 +102,7 @@ class UpstreamManager:
 
     @asynccontextmanager
     async def connect(self, name: str, timeout_s: float | None = None, personal: dict[str, str] | None = None,
-                      rejected: list[int] | None = None) -> AsyncIterator[Client]:
+                      rejected: list[int] | None = None, user: User | None = None) -> AsyncIterator[Client]:
         """`personal`: the caller's own credential header, which replaces any shared one. `rejected` collects 401s."""
         cfg = self.server(name)
         t = timeout_s or cfg.timeout_s
@@ -105,8 +115,10 @@ class UpstreamManager:
                         rejected.append(401)
 
                 headers = self._headers(cfg, personal)
+                signer = SigV4(self._aws, cfg.aws_auth, self.secrets.resolve(cfg.aws_auth.role), session_name(user)) \
+                    if cfg.aws_auth else None
                 http = await stack.enter_async_context(httpx2.AsyncClient(
-                    headers=headers, event_hooks={"response": [on_response]},
+                    headers=headers, auth=signer, event_hooks={"response": [on_response]},
                     timeout=httpx2.Timeout(t + 5, connect=10.0)))
             client = await stack.enter_async_context(
                 Client(self._target(cfg, t, http), mode=cfg.protocol, read_timeout_seconds=t))  # type: ignore[arg-type]
@@ -186,7 +198,7 @@ class UpstreamManager:
             try:
                 with anyio.fail_after(timeout_s):
                     async with self.connect(server, timeout_s=timeout_s, personal=personal,
-                                            rejected=rejected) as client:
+                                            rejected=rejected, user=user) as client:
                         result = await client.call_tool(tool, arguments, read_timeout_seconds=timeout_s,
                                                         progress_callback=progress)
                 breaker.success()

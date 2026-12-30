@@ -27,7 +27,7 @@ hundreds of tool definitions they never use.
 |---|---|
 | [docs/01-architecture-and-decisions.md](docs/01-architecture-and-decisions.md) | Architecture, every flow with diagrams (auth, sync, search, execute, jobs > 30 min, webhooks, metering), data layout, 29 development decisions, security model |
 | [docs/02-deployment-guide.md](docs/02-deployment-guide.md) | Local run, AWS bootstrap, GitHub setup, first deploy, keys, connecting agents, operations, troubleshooting |
-| [docs/03-features-and-limitations.md](docs/03-features-and-limitations.md) | Feature list, functionality reference, measured results, 44 documented limitations, verification status |
+| [docs/03-features-and-limitations.md](docs/03-features-and-limitations.md) | Feature list, functionality reference, measured results, 46 documented limitations, verification status |
 | [docs/04-benefits.md](docs/04-benefits.md) | Cost and accuracy benefits, governance, operations, developer experience |
 | [docs/05-local-development-and-testing.md](docs/05-local-development-and-testing.md) | Local setup: how local differs from production, then every setup step with expected output |
 | [docs/06-testing-and-debugging.md](docs/06-testing-and-debugging.md) | Manual flow checks, webhooks, test suite and fixtures, eval and benchmark, Lambda image emulator, debugging |
@@ -38,7 +38,7 @@ hundreds of tool definitions they never use.
 ```bash
 make install            # Python 3.12 venv with dev extras
 cp .env.example .env
-make check              # lint + 243 tests + retrieval accuracy gate
+make check              # lint + 300 tests + retrieval accuracy gate
 make dev                # http://127.0.0.1:8080/mcp with 3 sample upstream servers (47 tools)
 .venv/bin/python examples/try_gateway.py   # smoke test: search, describe, execute, long job
 make bench              # free direct-vs-dynamic comparison → eval/reports/benchmark.html
@@ -68,7 +68,7 @@ src/mcp_gateway/   application (server, gateway, registry, search, upstream, exe
 examples/          sample upstream MCP servers (devtools, workspace, data)
 config/            gateway.yaml (local), gateway.aws.yaml (deployed)
 eval/              datasets, retrieval eval, benchmark
-tests/             243 tests: unit, moto-backed AWS, MCP over HTTP, Lambda handler
+tests/             300 tests: unit, moto-backed AWS, MCP over HTTP, Lambda handler
 infra/terraform/   bootstrap, gateway module, dev/prod environments
 .github/workflows/ ci, deploy, llm-benchmark
 docs/              architecture, deployment, features and limitations, benefits

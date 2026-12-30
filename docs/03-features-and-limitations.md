@@ -40,6 +40,8 @@
 | | Explicit `confirm=true` for destructive tools | `gateway.execute` |
 | | Tool-poisoning defenses: sanitization, quarantine, schema-hash pinning, approval | `registry/sanitize.py`, `sync.py` |
 | | Fixed-window rate limits per tenant/key; API Gateway throttling | `auth.RateLimiter`, Terraform |
+| | Data-leak scanning: credentials, payment cards and US SSNs are masked in results and refused in arguments | `execution/dlp.py` |
+| | AWS-hosted MCP servers: signed requests as a role that can only list and describe, one session per caller | `upstream/aws_auth.py`, `aws_read.tf` |
 | | Audit log (action, principal, outcome, argument **keys** only); secret redaction in all logs | `logging.py` |
 | Measurement | Per-call token and USD savings vs direct exposure (also vs prompt-cached direct) | `metrics/savings.py` |
 | | Online selection accuracy: hit@1/3/5, MRR from search → execute pairs | `gateway._record_selection` |
@@ -238,12 +240,14 @@ measure billed usage and task success with real Claude runs before quoting numbe
 | L42 | Real Cognito sign-in with Claude Code works; renewal after 60 minutes was not observed yet. | A person might have to sign in again. | — |
 | L43 | "Read-only" is what each vendor says about its own tools. New or suddenly safer tools are held for approval, but the first list is trusted. | A mislabelled tool could write. | Give every token read-only permissions, so the vendor refuses writes. |
 | L44 | Python dependencies are not locked by hash. | A hijacked package release could enter the next image. | Build from a hash-locked requirements file. |
+| L45 | Data-leak scanning matches known patterns. | Encoded or split values, numbers stored as JSON numbers, names and addresses are not found; a test card number is masked too. | It is a safety net: still give every token the least access. |
+| L46 | Everyone with access to the `aws` server shares one read-only role, for the AWS account the gateway runs in. Lists can include Lambda environment variables. | A person sees all resource names in that account, whatever their own AWS permissions are. | Keep secrets in SSM, not in environment variables; remove `aws.*` from a role that should not have it. CloudTrail shows each caller's session name. |
 
 ## 5. Verification status
 
 | Check | Status |
 |---|---|
-| Unit, integration (moto), over-the-wire MCP and Lambda handler tests | 243 tests passing; end-to-end run against the live local server (search, describe, execute, trimming, long job, signed webhook, savings, 401 without key) (`make test`) |
+| Unit, integration (moto), over-the-wire MCP and Lambda handler tests | 300 tests passing; end-to-end run against the live local server (search, describe, execute, trimming, long job, signed webhook, savings, 401 without key) (`make test`) |
 | Lint (`ruff`) | clean |
 | Retrieval gate | passing (recall@3 0.94 ≥ 0.90) |
 | Container image | builds; Lambda handler answers `/health`, `tools/list` and `tools/call` under the Lambda runtime emulator; Fargate entry point imports |

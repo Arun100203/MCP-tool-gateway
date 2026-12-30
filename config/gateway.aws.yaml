@@ -97,6 +97,36 @@ upstreams:
     user_auth: {help: "Create a Linear API key with only the Read permission."}
     tags: [engineering]
 
+  - name: jenkins  # builds, build logs and test results; needs the "MCP Server" plugin in Jenkins
+    enabled: false  # to switch on: store the address and token below. AWS must be able to reach Jenkins over https.
+    read_only: true
+    transport: http
+    url: "ssm:/mcp-gateway/dev/jenkins-url"  # https://<your Jenkins>/mcp-server/stateless
+    headers: {Authorization: "ssm:/mcp-gateway/dev/jenkins-token"}  # "Basic <base64 of user:token>"
+    user_auth:
+      scheme: basic
+      help: "In Jenkins, open your profile, then Security, and add an API token. Enter it as your-username:token."
+    tags: [engineering]
+
+  # Live AWS resources. AWS's server can call any AWS API, so the limit is the IAM role: it can list and describe,
+  # but not change anything or read stored data (infra/terraform/modules/gateway/aws_read.tf).
+  - name: aws
+    read_only: true
+    transport: http
+    url: https://aws-mcp.us-east-1.api.aws/mcp
+    aws_auth:
+      role: "env:MGW_AWS_READ_ROLE_ARN"
+      read_only_tools: [aws___run_script]
+    tags: [engineering]
+    tools:
+      aws___run_script: {search_hints: "list or describe live AWS resources in our account: EC2 instances, Lambda functions, S3 buckets, RDS databases, ECS services, SQS queues, IAM roles, security groups, VPC, CloudWatch metrics and alarms"}
+      # The same documentation tools come from `awsdocs`.
+      aws___search_documentation: {disabled: true}
+      aws___read_documentation: {disabled: true}
+      aws___retrieve_skill: {disabled: true}
+      aws___list_regions: {disabled: true}
+      aws___get_regional_availability: {disabled: true}
+
   # Public documentation: no account and no key. Search words are sent to these companies.
   - name: awsdocs
     read_only: true
@@ -219,7 +249,8 @@ roles:
     allow_destructive: false
   engineer:
     allow: ["github.*", "atlassian.*", "gmail.*", "drive.*", "docs.*", "sheets.*", "slides.*", "calendar.*",
-            "datadog.*", "postman.*", "sentry.*", "linear.*", "awsdocs.*", "mslearn.*", "context7.*"]
+            "datadog.*", "postman.*", "sentry.*", "linear.*", "awsdocs.*", "mslearn.*", "context7.*",
+            "jenkins.*", "aws.*"]
     allow_destructive: false
   admin:
     allow: ["*"]
@@ -243,3 +274,7 @@ security:
   quarantine_new_tools: true  # a tool that a vendor adds later waits for: mcp-gateway tools approve "<server>.*"
   require_confirm_for_destructive: true
   allow_http_webhooks: false  # https only in AWS
+  dlp:  # data-leak scanning
+    results: mask  # hide matches before the model sees them
+    arguments: block  # refuse a call that would send one to a server
+    detect: [credentials, payment_card, us_ssn]  # add "email" to hide addresses too (Gmail, Jira and Calendar lose them)

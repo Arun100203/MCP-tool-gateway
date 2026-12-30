@@ -130,9 +130,11 @@ def test_aws_config_personal_servers_are_read_only_and_never_shared():
     assert {n for n, u in personal.items() if u.enabled} == {
         "github", "atlassian", "datadog", "postman", "gmail", "drive", "docs", "sheets", "slides", "calendar"}
     assert all(u.read_only for u in personal.values())
-    public = [u for u in cfg.upstreams if u.enabled and not u.user_auth]
+    public = [u for u in cfg.upstreams if u.enabled and not u.user_auth and not u.aws_auth]
     assert {u.name for u in public} == {"awsdocs", "mslearn", "context7"}
     assert all(u.read_only and not u.headers for u in public)  # no shared credential anywhere
+    by_role = [u for u in cfg.upstreams if u.enabled and u.aws_auth]
+    assert [u.name for u in by_role] == ["aws"] and by_role[0].read_only and not by_role[0].headers
     assert not any(r.allow_destructive for n, r in cfg.roles.items() if n != "admin")
 
 

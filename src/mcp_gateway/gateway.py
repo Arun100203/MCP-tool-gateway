@@ -27,6 +27,7 @@ from mcp_gateway.errors import (
 )
 from mcp_gateway.execution import fit_to_budget, normalize, validate_arguments
 from mcp_gateway.execution.code import run_code
+from mcp_gateway.execution.dlp import check_arguments, protect_result
 from mcp_gateway.jobs.service import JobService, expected_duration
 from mcp_gateway.logging import audit
 from mcp_gateway.metrics.savings import SavingsMeter
@@ -128,6 +129,7 @@ class GatewayService:
                                response_tokens=response_tokens, original_result_tokens=original, error=is_error)
         audit(f"gateway.{kind or 'invalid'}", p, "error" if is_error else "ok", tool=req.get("tool"),
               arg_keys=sorted((req.get("arguments") or {}).keys()) if isinstance(req.get("arguments"), dict) else None,
+              masked=(payload.get("meta") or {}).get("masked"),
               latency_ms=int((time.time() - started) * 1000), response_tokens=response_tokens)
         return payload, is_error
 
@@ -210,6 +212,7 @@ class GatewayService:
                 raise ConfirmationRequiredError(
                     f"'{tool_id}' is destructive. Confirm with the user, then repeat the call with confirm=true.")
         validate_arguments(tool_id, tool.input_schema, args)
+        check_arguments(tool_id, args, self.config.security.dlp)
         self._record_selection(p, tool_id)
 
         mode = str(req.get("mode") or "auto").lower()
@@ -237,7 +240,7 @@ class GatewayService:
                 "is not read-only).", code="timeout_retry_async", retryable=True) from None
         duration = time.time() - started
         self.store.record_duration(tool_id, duration)
-        res = normalize(tool_id, raw)
+        res = protect_result(normalize(tool_id, raw), self.config.security.dlp)
         res.meta["latency_ms"] = int(duration * 1000)
         trimmed, original = fit_to_budget(res, self.counter, int(req.get("max_tokens") or self.s.response_token_budget))
         return trimmed.to_agent(), original, "execute"
@@ -251,6 +254,7 @@ class GatewayService:
             raise InvalidArgumentsError("code needs 'code': a short Python script")
         used: dict[str, int] = {}
         seen_tokens = 0
+        masked: dict[str, int] = {}
 
         async def call_tool(tool_id: str, args: dict[str, Any], left_s: float) -> NormalizedResult:
             nonlocal seen_tokens
@@ -262,12 +266,15 @@ class GatewayService:
             if exp is not None and exp > self.s.code_timeout_s:
                 raise InvalidArgumentsError("this tool runs too long for code; use action=execute")
             validate_arguments(tool_id, tool.input_schema, args)
+            check_arguments(tool_id, args, self.config.security.dlp)
             server, _, name = tool_id.partition(".")
             started = time.time()
             raw = await self.upstreams.call_tool(server, name, args, timeout_s=min(left_s, self.s.sync_timeout_s),
                                                  retry_safe=True, user=User.of(p))
             self.store.record_duration(tool_id, time.time() - started)
-            res = normalize(tool_id, raw)
+            res = protect_result(normalize(tool_id, raw), self.config.security.dlp)
+            for kind, n in res.meta.get("masked", {}).items():
+                masked[kind] = masked.get(kind, 0) + n
             seen_tokens += self.counter.count_text(_dump(res.to_agent()))
             if tool_id not in used:
                 self._record_selection(p, tool_id)
@@ -278,7 +285,8 @@ class GatewayService:
         out = await run_code(code, call_tool, timeout_s=self.s.code_timeout_s, max_calls=self.s.code_max_calls,
                              max_steps=self.s.code_max_steps)
         res = NormalizedResult(ok=True, tool="code", structured=out,
-                               meta={"calls": used, "tokens_processed": seen_tokens})
+                               meta={"calls": used, "tokens_processed": seen_tokens,
+                                     **({"masked": masked} if masked else {})})
         trimmed, _ = fit_to_budget(res, self.counter, int(req.get("max_tokens") or self.s.response_token_budget))
         return trimmed.to_agent(), seen_tokens
 

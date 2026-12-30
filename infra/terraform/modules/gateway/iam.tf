@@ -60,6 +60,8 @@ locals {
       resources  = ["arn:aws:bedrock:${var.region}::foundation-model/amazon.titan-embed-text-v2:0"]
       conditions = []
     }]
+    aws_read = [{ sid = "BecomeReadOnly", actions = ["sts:AssumeRole"], resources = [aws_iam_role.aws_read.arn],
+    conditions = [] }]
     ecs = [
       { sid = "RunJobTask", actions = ["ecs:RunTask"], resources = [local.task_def_arn_pattern], conditions = [] },
       # RunTask with tags (mgw:job_id) also needs TagResource, allowed only as part of RunTask.

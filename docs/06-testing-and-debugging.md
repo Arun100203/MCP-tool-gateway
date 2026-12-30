@@ -71,6 +71,8 @@ make test                                       # all tests, ~8 s, no network, n
 | `tests/test_gateway.py` | Full gateway over the in-process sample servers: search → describe → execute, validation, permissions, destructive confirmation, long jobs and idempotency, cancel, sync timeout → learned async, sweeper, Fargate routing (fake launcher, SQS redelivery), normalizer and trimming, multi-intent `top_k`. |
 | `tests/test_sandbox.py` | Code sandbox: useful scripts, about 55 blocked constructs, resource attacks with time and memory limits. |
 | `tests/test_code_action.py` | `action=code` through the gateway: savings, parallel calls, read-only rule, roles, quarantine, rate limit, timeout; search hints. |
+| `tests/test_dlp.py` | Data-leak scanning: what is masked, what stays, speed on hostile text, `execute`, `code`, jobs and arguments. |
+| `tests/test_aws_upstream.py` | Signed AWS requests, one session per person, which tools become read-only, hidden server addresses. |
 | `tests/test_connections.py` | Personal connections with two people, a fake server and a fake OAuth provider (`tests/fake_company.py`): separation, encryption, refresh, private jobs, sign-in attacks. |
 | `tests/test_login.py` | Sign-in through a fake Cognito (`tests/fake_login.py`) with a real MCP client; forged, expired and foreign tokens. |
 | `tests/test_http.py` | Real MCP client over Streamable HTTP against a uvicorn server: one tool exposed, API keys, 401/403, savings endpoint; Lambda handler over repeated API Gateway events. |
